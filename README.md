@@ -10,8 +10,8 @@ Terraform provisions the server and edge firewall. Ansible configures the OS and
 Terraform (terraform/)          Ansible (ansible/)                Clients
 ┌──────────────────┐            ┌────────────────────────┐        ┌──────────────────┐
 │ hcloud_firewall  │   ssh      │ common: user, UFW,     │ tailnet│ Perch app / PWA  │
-│ hcloud_server    ├───────────►│ fail2ban, swap, logs   │◄──────►│ T3 Code / agy    │
-│ hcloud_ssh_key   │            │ tailscale: up (+serve) │ public │ Laptop SSH       │
+│ hcloud_server    ├───────────►│ fail2ban, swap, logs   │◄──────►│ T3 Code / Web UI │
+│ hcloud_ssh_key   │            │ tailscale: up (+serve) │ public │ SSH / IDE / AoE  │
 └──────────────────┘            │ hermes: gateway + dash │  22    │ Telegram (opt)   │
                                 │ telegram: bot (opt-in) │        └──────────────────┘
                                 │ perch: api 8642 + dash │
