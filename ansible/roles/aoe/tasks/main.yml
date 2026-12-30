@@ -356,17 +356,14 @@
   failed_when: false
 
 # ── Bring-your-own-credential lanes ─────────────────────────────────────────
-# Three mechanisms so a user's OWN subscriptions work with zero interactive
-# pastes (each verified live):
-#   1. login-shell exports: opencode reads OPENROUTER_API_KEY natively, but
-#      nothing sourced ~/.hermes/.env into shells — agent CLIs saw zero keys.
-#   2. auth.json auto-wiring: opencode's zai/zai-coding-plan/opencode(Zen)
-#      providers IGNORE env vars — without this task every user must paste
-#      interactively, and a wrong paste (proven: an OpenRouter key in the Zen
-#      slot) fails only at call time with "Invalid API key".
-#   3. Z.AI→Claude bridge: GLM Coding Plan ships an Anthropic-compatible
-#      endpoint (api.z.ai/api/anthropic) — claude runs on it with model
-#      aliases (proven: ZAI-CLAUDE-OK). Only when no real Anthropic key.
+# Each CLI uses its own native provider with zero interactive pastes:
+#   1. Shell exports: /etc/profile.d/model-keys.sh (sourced in login + .bashrc)
+#      surfaces *_API_KEY vars from ~/.hermes/.env (0600) to claude, codex,
+#      opencode, pi, agy, and cmd.
+#   2. agy Gemini API key: when GEMINI_API_KEY is set, writes
+#      {"modelProvider": "gemini"} into ~/.gemini/antigravity-cli/settings.json.
+#   3. opencode auth.json + CommandCode catalog: auto-wires openrouter, zai,
+#      zai-coding-plan, Zen, and live CommandCode goat models (atomic 0600).
 
 - name: Export model keys into login shells (profile.d sources the 0600 env file safely)
   ansible.builtin.copy:
