@@ -151,8 +151,11 @@ project subdir. In opencode, press **Tab** and pick `controlkeel-operator`;
 headless runs take `opencode run --agent controlkeel-operator "do X"`. (`cmd`
 has no CK host adapter; it runs plain, skills only.)
 
-**Model & CLI auth — wired from `.env` by `make deploy` (or fast-synced anytime
-with `make models`).** Each CLI uses its own provider/subscription cleanly:
+**Model & CLI auth — one guided command (`make login`) or fast key sync (`make models`).**
+Run `make login` from your laptop to see what's signed in on the box, add any
+API keys into `.env` (blind prompt, mode `0600`, auto-synced), sign in to
+`agy`/`claude`/`codex`/`hermes`/`gh`, or set up T3 Code. Each CLI uses its
+own native provider cleanly:
 
 | CLI | Auth lane (verified live) |
 |---|---|

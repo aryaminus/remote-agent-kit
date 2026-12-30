@@ -8,7 +8,7 @@ ANS := ansible-playbook -i ansible/inventory/hosts.yml ansible/playbook.yml
 SSH_USER = $$(. ./scripts/lib.sh && rk_ssh_user)
 SSH_HOST = $$(. ./scripts/lib.sh && rk_ssh_host || echo '<server-ip — see hosts.yml or terraform output>')
 
-.PHONY: help start init preflight plan apply deploy models update pair pair-qr perch-web ssh ssh-config unlock allow-ip tunnel doctor backup ck-replica rollback logs teardown check verify gh-login
+.PHONY: help start init preflight plan apply deploy models login update pair pair-qr perch-web ssh ssh-config unlock allow-ip tunnel doctor backup ck-replica rollback logs teardown check verify gh-login
 
 help: ## show every command
 	@grep -E '^[a-z-]+:.*?## ' Makefile | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -42,6 +42,9 @@ models: ## fast sync of model API keys + provider catalogs (opencode/claude/agy/
 	@HOST="$$(. ./scripts/lib.sh && rk_ssh_host || true)"; \
 	  EXTRA=""; [ -n "$$HOST" ] && EXTRA="-e ansible_host=$$HOST"; \
 	  $(ANS) $$EXTRA --tags models
+
+login: ## guided menu: add API keys, sign in to agy/claude/codex/hermes/gh, or set up T3 Code
+	./scripts/login.sh
 
 update: ## backup, update Hermes + agy, restart services, run doctor
 	./scripts/update.sh

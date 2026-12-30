@@ -19,6 +19,7 @@
 - docs/telegram-setup.md — BotFather + allow-list walkthrough (5 min)
 - docs/tailscale-perch.md — access matrix (SSH/terminal/Telegram/Perch), Tailscale $0 facts + alternatives, pairing, lockout recovery
 - docs/usage.md — THE daily driver's guide: terminal/phone/AoE/T3 Code workshop, per-CLI auth (agy/claude/codex/opencode/pi/cmd), architecture map, cheat sheet
+- docs/strategies.md — model/cost strategies (free, subscription-first, API-key, hybrid) and connection styles (SSH, T3 Code, agy, Perch, IDE, GitHub)
 - docs/github-agents.md — Box→GitHub (`gh`, worktrees, draft PRs) and GitHub→Agent mentions (`@claude`, `/codex`, `/oc`) with author-association guards
 - docs/private-workspaces.md — private repos (auth, re-clone after a rewrite), confidential client workspaces outside ~/work, devcontainer toolkits (buildx, devcontainer CLI), sizing up to cx43
 
@@ -38,6 +39,7 @@
 - scripts/pair.sh — pairing instructions (QR itself comes from Perch's pair.sh on the server)
 - scripts/perch-web.sh — serve the Perch web export on this Mac (needs tailnet + box CORS origin)
 - scripts/ssh-config.sh — write/update managed 'agent' + 'box-x' shortcuts in ~/.ssh/config (make ssh-config)
+- scripts/login.sh — guided auth, API-key, and T3 Code setup menu + live status table (make login)
 - scripts/allow-ip.sh — re-pin the Hetzner edge SSH rule to your current public IPv4 (make allow-ip)
 - scripts/update.sh — safe box update: backup → hermes update → agy update → restart → doctor (make update)
 - scripts/encrypt-root.sh — opt-in LUKS2 root-disk encryption migration (run in Hetzner rescue; make unlock)

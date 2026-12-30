@@ -89,12 +89,16 @@ No laptop VPN needed for terminal use: `lock_ssh_to_tailnet: false`
 all services stay tailnet-only. Daily driver commands and the phone
 setup: `docs/usage.md`.
 
-Day to day: `make ssh` (or `make ssh-config` once, then `ssh agent`), `make logs`,
-`make models`, `make update`, `make backup`. Full lifecycle in
-`docs/ops-runbook.md`. Private repos, client toolkits (devcontainers), and
-keeping confidential work away from the box's agents: `docs/private-workspaces.md`. Costs in `docs/costs.md` (~€9.99/mo VPS + $5–20/mo model
-usage). Other hosts and agent runtimes evaluated in `docs/alternatives.md`
-(exe.dev, boat, Eve, OpenClaw/OpenCode); agent-readable repo index in `docs/llms.txt`.
+Day to day: `make login` (guided menu for API keys, CLI logins, and T3 Code),
+`make ssh` (or `make ssh-config` once, then `ssh agent`), `make logs`,
+`make models`, `make update`, `make backup`. Setup & usage playbooks in
+`docs/strategies.md`; full lifecycle in `docs/ops-runbook.md`. Private repos,
+client toolkits (devcontainers), and keeping confidential work away from the
+box's agents: `docs/private-workspaces.md`. GitHub agent mentions (`@claude`,
+`/codex`, `/oc`): `docs/github-agents.md`. Costs in `docs/costs.md`
+(~€9.99/mo VPS + $0–20/mo model usage). Other hosts and agent runtimes
+evaluated in `docs/alternatives.md` (exe.dev, boat, Eve, OpenClaw/OpenCode);
+agent-readable repo index in `docs/llms.txt`.
 
 ## Layout
 

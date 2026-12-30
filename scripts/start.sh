@@ -291,10 +291,10 @@ if confirm "Add 'ssh agent' and 'ssh box-x' shortcuts to ~/.ssh/config?"; then
 fi
 make doctor || warn "doctor found issues — see above (often first-boot timing; re-run make doctor)"
 echo
-echo "Done. Ways to reach your box:"
-echo "  Terminal  : ssh agent   (or: make ssh)"
+echo "Done. Next steps:"
+echo "  Auth & UI : make login          # guided menu: add API keys, sign in to agy/claude/codex/hermes/gh, set up T3 Code"
+echo "  Terminal  : ssh agent           # or: make ssh"
 echo "  One-shot  : ./scripts/ask.sh \"status report\""
-echo "  Phone app : make pair-qr  (scan QR with Perch; Tailscale app on phone)"
-echo "  agy CLI   : ssh agent → agy login --no-browser   (or set GEMINI_API_KEY + make models)"
+echo "  Phone app : make pair-qr        # scan QR with Perch (Tailscale app on phone)"
 echo "  Telegram  : message your bot 'hello' (if configured)"
 echo "Daily: make doctor · make logs · make models · make update · make backup. Destroy: make teardown."
