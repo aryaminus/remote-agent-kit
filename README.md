@@ -1,69 +1,36 @@
 # remote-agent-kit
 
-**Your own always-on AI agent cloud — one command to deploy, yours to keep.**
+Terraform + Ansible kit for running an always-on AI agent VPS on [Hetzner Cloud](https://www.hetzner.com/cloud) (Ubuntu 24.04, x86 `cx33`), with private [Tailscale](https://tailscale.com) access, [Hermes Agent](https://github.com/NousResearch/hermes-agent), [Perch](https://aryaminus.github.io/perch-site/) mobile access, [T3 Code](https://github.com/pingdotgg/t3code), and [Agent of Empires](https://github.com/agent-of-empires/agent-of-empires) (`claude`, `codex`, `opencode`, `agy`, `pi`, `cmd`).
 
-Provisions a hardened [Hetzner Cloud](https://www.hetzner.com/cloud) VPS
-(cx33, x86, Ubuntu 24.04), joins it to your [Tailscale](https://tailscale.com)
-tailnet for private phone/API access, and installs [Hermes Agent](https://github.com/NousResearch/hermes-agent)
-with an optional Telegram gateway, a tailnet API + dashboard for the
-[Perch](https://aryaminus.github.io/perch-site/) phone client (native or PWA),
-and isolated multi-agent coding sessions
-([Agent of Empires](https://github.com/agent-of-empires/agent-of-empires) and
-[T3 Code](https://github.com/pingdotgg/t3code):
-Claude Code, Codex CLI, OpenCode, CommandCode, Google Antigravity `agy`, and Pi).
-
-> This is a **bootstrap / infra-template repo**, not dotfiles. Dotfiles configure
-> a laptop; this repo provisions a server. Terraform owns provisioning
-> (reproducible, stateful), Ansible owns configuration (idempotent roles),
-> `make` is the operator entrypoint, `scripts/` holds small glue.
+Terraform provisions the server and edge firewall. Ansible configures the OS and services idempotently. `make` is the daily entrypoint, and `scripts/` holds small helpers.
 
 ## Architecture
 
 ```
-Terraform (terraform/)          Ansible (ansible/)                You
+Terraform (terraform/)          Ansible (ansible/)                Clients
 ┌──────────────────┐            ┌────────────────────────┐        ┌──────────────────┐
 │ hcloud_firewall  │   ssh      │ common: user, UFW,     │ tailnet│ Perch app / PWA  │
-│ hcloud_server    ├───────────►│ fail2ban, swap         │◄──────►│ Telegram (opt)   │
-│ hcloud_ssh_key   │            │ tailscale: up (+serve) │ public │ Mac terminal SSH │
-└──────────────────┘            │ agent: gateway+dash  │  22    └──────────────────┘
-                                │ telegram: bot (opt-in) │
-                                │ perch: api 8642+--+dash│
-                                │ aoe: claude/codex/open-│
-                                │  code/cmd sandboxes    │
-                                │ backups: cron+snapshots│
+│ hcloud_server    ├───────────►│ fail2ban, swap, logs   │◄──────►│ T3 Code / agy    │
+│ hcloud_ssh_key   │            │ tailscale: up (+serve) │ public │ Laptop SSH       │
+└──────────────────┘            │ hermes: gateway + dash │  22    │ Telegram (opt)   │
+                                │ telegram: bot (opt-in) │        └──────────────────┘
+                                │ perch: api 8642 + dash │
+                                │ aoe: claude/codex/agy/ │
+                                │  opencode/pi/cmd + t3  │
+                                │ backups: slim nightly  │
                                 └────────────────────────┘
 ```
 
-* SSH answers publicly too (key-only, edge-firewalled to your IP — for
-  laptops without a VPN client); API (8642), dashboard (9119), serve ports
-  and the web app (8443) answer on the tailnet only. Set
-  `lock_ssh_to_tailnet: true` in `hosts.yml` for tailnet-only SSH.
-* Telegram is **off unless configured** and polls out — nothing dials in.
-* Each coding agent runs in its own container + `tmux` session via AoE.
+* SSH is key-only and edge-firewalled to your IP (`lock_ssh_to_tailnet: false` by default, so your laptop does not need a VPN client). Set `lock_ssh_to_tailnet: true` in `hosts.yml` for tailnet-only SSH.
+* The API (`8642`), dashboard (`9119`), Tailscale Serve (`443`), and web PWA (`8443`) answer on the tailnet only.
+* Telegram is off unless configured and uses outbound polling (no inbound ports).
+* Coding agents run in isolated `tmux` sessions and optional Docker sandboxes via AoE.
 
-## Quickstart — pick a path
+## Quickstart
 
 [![Deploy to Hetzner Cloud](https://img.shields.io/badge/Deploy_to-Hetzner_Cloud-d50c2d)](https://console.hetzner.cloud)
 
-**Path A — one-click (no tools installed, ~20 min).** Click the button above,
-then Add Server: Ubuntu 24.04 · cx33 (x86) · your region · your SSH key. At
-the bottom, expand **Cloud config** and paste exactly this (it pulls the
-current setup from this repo — never rots, contains zero secrets):
-
-```yaml
-#include
-https://raw.githubusercontent.com/aryaminus/remote-agent-kit/main/deploy/hetzner-cloud-init.yaml
-```
-
-Create, wait for CPU to idle in Graphs (~10 min), then SSH in as
-`agentbox@<ip>` and run `bash ~/finish.sh` — it asks for the 2–3 secrets
-(Tailscale key, model, optional Telegram) and completes the box. Why no true one-click button?
-Hetzner only offers `console.hetzner.com/deploy/<app>` to registered Apps —
-this redirect + paste is the closest the platform allows, and it's honest
-about the one manual step (secrets can't live in cloud-init: user-data stays
-readable via the metadata service).
-
-**Path B — wizard, reproducible (`./scripts/start.sh` / `make start`).**
+### Option A: Interactive wizard (recommended)
 
 ```bash
 git clone https://github.com/aryaminus/remote-agent-kit.git
@@ -71,75 +38,59 @@ cd remote-agent-kit
 ./scripts/start.sh     # or: make start
 ```
 
-That's the whole setup. `start.sh` checks tools (offers to install them),
-asks for your API keys **with validation** (typed blind, never printed),
-writes the three config files, shows you the Terraform plan for approval,
-then provisions → configures → verifies → prints the phone-pairing steps.
-Re-running resumes where you stopped; nothing done is redone.
-Pass `--reset` to start over, `--yes` to skip confirmations.
+`start.sh` checks local tools (and offers to install them via Homebrew on macOS), prompts for your Hetzner and Tailscale keys with blind input, writes `.env`, `terraform.tfvars`, and `hosts.yml`, shows the Terraform plan for confirmation, provisions the VPS, runs Ansible, and verifies the box with `make doctor`. Re-running resumes where you left off. Pass `--reset` to start over or `--yes` to skip confirmations.
 
-You need 3 free accounts first (5 min): Hetzner, Tailscale, Telegram
-(optional — the bot stays off unless you configure it) —
-`docs/prereqs.md`. Trying costs cents (hourly billing, `make teardown`
-destroys). Manual path (same steps the wizard runs): `make init`,
-`make preflight`, `make plan`, `make apply`, `make deploy`, `make doctor`.
+Manual equivalent: `make init`, `make preflight`, `make plan`, `make apply`, `make deploy`, `make ssh-config`, `make doctor`.
 
-No laptop VPN needed for terminal use: `lock_ssh_to_tailnet: false`
-(default) keeps SSH public + key-only + edge-firewalled to your IP, while
-all services stay tailnet-only. Daily driver commands and the phone
-setup: `docs/usage.md`.
+### Option B: Hetzner Console cloud-init (no local tools)
 
-Day to day: `make login` (guided menu for API keys, CLI logins, and T3 Code),
-`make ssh` (or `make ssh-config` once, then `ssh agent`), `make logs`,
-`make models`, `make update`, `make backup`. Setup & usage playbooks in
-`docs/strategies.md`; full lifecycle in `docs/ops-runbook.md`. Private repos,
-client toolkits (devcontainers), and keeping confidential work away from the
-box's agents: `docs/private-workspaces.md`. GitHub agent mentions (`@claude`,
-`/codex`, `/oc`): `docs/github-agents.md`. Costs in `docs/costs.md`
-(~€9.99/mo VPS + $0–20/mo model usage). Other hosts and agent runtimes
-evaluated in `docs/alternatives.md` (exe.dev, boat, Eve, OpenClaw/OpenCode);
-agent-readable repo index in `docs/llms.txt`.
+1. Open [console.hetzner.cloud](https://console.hetzner.cloud) and create a server: Ubuntu 24.04, `cx33` (x86), your region, and your SSH public key.
+2. Expand **Cloud config** at the bottom and paste:
+   ```yaml
+   #include
+   https://raw.githubusercontent.com/aryaminus/remote-agent-kit/main/deploy/hetzner-cloud-init.yaml
+   ```
+3. Create the server and wait for CPU to settle in Graphs (~10 min).
+4. SSH in as `agentbox@<ip>` and run `bash ~/finish.sh` to join Tailscale, pick a model, and start the services. (Secrets are prompted on the box rather than placed in cloud-init because cloud-init user-data stays readable from the metadata service.)
+
+## Next steps
+
+* Accounts needed first (5 min): [docs/prereqs.md](docs/prereqs.md)
+* Model & connection playbooks: [docs/strategies.md](docs/strategies.md)
+* Daily commands (`make login`, `make ssh`, `make models`, `make update`, `make pair-qr`): [docs/usage.md](docs/usage.md)
+* GitHub PR/issue agent workflows: [docs/github-agents.md](docs/github-agents.md)
+* Private repos and client workspaces: [docs/private-workspaces.md](docs/private-workspaces.md)
+* Maintenance, resizing, and LUKS disk encryption: [docs/ops-runbook.md](docs/ops-runbook.md)
+* Costs (~€9.99/mo VPS + model usage): [docs/costs.md](docs/costs.md)
+* Alternatives (exe.dev, boat, Eve, Herdr): [docs/alternatives.md](docs/alternatives.md)
+* Machine-readable index: [docs/llms.txt](docs/llms.txt)
 
 ## Layout
 
 ```
-Makefile                    operator entrypoint — run `make help`
-.env.example                every secret key, placeholder values only
-terraform/                  provisioning: firewall, ssh key, server, outputs
-ansible/                    configuration: idempotent roles + playbook
-scripts/                    ask/doctor/backup/pair/rollback/preflight/start/finish + repo_check
-docs/                       usage (daily driver), access, runbook, costs, ADRs
-.github/workflows/          CI: terraform validate + ansible syntax + secret scan
+Makefile                    operator entrypoint (`make help`)
+.env.example                secret keys template (placeholders only)
+terraform/                  Hetzner VPS, firewall, and SSH key
+ansible/                    9 idempotent configuration roles
+scripts/                    setup, auth, health, backup, and check helpers
+docs/                       guides, runbooks, and ADRs
+.github/workflows/          CI: terraform validate, ansible syntax, shellcheck, secret scan
 ```
 
-## Non-goals (YAGNI — deliberately out of scope)
+## Out of scope
 
-* No multi-region / HA / autoscaling. One box, snapshots, backups. Keep the
-  failure domain small until you actually need more.
-* No public reverse proxy / 80-443 rules shipped. Add them only per
-  `docs/privacy-considerations.md`.
-* No ARM support (gateway crash-loops under systemd there — documented, not fixed here).
-* No secrets management service — `.env` 0600 + `.gitignore` + CI scan is the
-  whole system at this scale (see `docs/prereqs.md`).
+* Multi-region, HA, or autoscaling. This is a single-box setup backed by snapshots and tarballs.
+* Public HTTP/HTTPS reverse proxies or open 80/443 firewall rules.
+* ARM (`cax*`) servers. The Hermes gateway crash-loops on aarch64 under systemd.
+* External secrets managers. Local `.env` at mode `0600` + `.gitignore` + CI secret scanning is the whole model.
 
-## Safety
+## Safety & Credits
 
-* `scripts/repo_check.sh` fails CI on leaked secrets, dangerous container
-  flags, unpinned images, and syntax errors. Run it before every push.
-* `.gitignore` blocks `.env`, `*.tfvars`, `*.tfstate*`, age keys.
-* The pairing QR **is a credential** (full agent shell) — trusted camera only.
-* x86 chosen deliberately: the Hermes gateway crash-loops on ARM/aarch64 under
-  systemd (upstream issue); see `docs/costs.md`.
+* Run `make check` (`scripts/repo_check.sh`) before pushing. It blocks real-looking secrets, privileged container flags, and syntax errors.
+* `.gitignore` excludes `.env`, `*.tfvars`, `*.tfstate*`, `hosts.yml`, `logs/`, and `backups/`.
+* The Perch pairing QR encodes `API_SERVER_KEY`, which grants shell execution as the agent user. Treat it like a password.
+* Security policy and audit commands: [SECURITY.md](SECURITY.md).
 
-## Credits
-
-Learns openly from `dbrennand/hermes-on-hetzner` (Ansible + Tailscale remote
-backend), `scicco/hermzner` (hardened Terraform+Ansible, digest pinning,
-repo_check), `paras200/hermes-anywhere` (Makefile ops, multi-cloud layout),
-`benpetty/hermes-infra` (bake/provision/config layering), and the
-`hermes-recipes/cheap-vps` reboot-survival notes. Perch pairing flow mirrors
-`scripts/pair.sh` from the Perch repo.
-
-Security: [SECURITY.md](SECURITY.md) — trust model + how to audit a clone.
+Inspired by `dbrennand/hermes-on-hetzner`, `scicco/hermzner`, `paras200/hermes-anywhere`, `benpetty/hermes-infra`, and `hermes-recipes/cheap-vps`.
 
 License: [MIT](LICENSE).

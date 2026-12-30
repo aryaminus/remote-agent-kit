@@ -1,38 +1,30 @@
 # GitHub & Coding-Agent Workflows
 
-Two ways to connect your box and coding agents to GitHub:
-1. **Box → GitHub (push, branches, PRs)** — agents work on your box in isolated worktrees and open draft PRs for you to review.
-2. **GitHub → Agent (`@claude`, `/codex`, `/oc`)** — tag an agent directly inside an Issue or PR comment so GitHub Actions runs it and opens a PR.
+There are two ways to connect coding agents to GitHub:
+1. **Box → GitHub**: agents work on your box in git worktrees and open draft PRs for review.
+2. **GitHub → Agent**: mention `@claude`, `/codex`, or `/oc` in an issue or PR comment so GitHub Actions runs the agent.
 
----
+## 1. Box → GitHub
 
-## 1. Box → GitHub (zero friction, human-in-the-loop)
+`make deploy` creates an ed25519 SSH key on the box and pins GitHub's host key. Two one-time steps finish the setup:
 
-`make deploy` generates an ed25519 key on the box and pins GitHub's host key. Complete two one-time steps:
+1. **Git SSH:** copy the public key (`ssh box-x 'cat ~/.ssh/id_ed25519.pub'`) into **github.com → Settings → SSH keys** (or a single-repo deploy key).
+2. **GitHub CLI (`gh`):** run `make gh-login` from your laptop and approve the device code at `https://github.com/login/device`.
 
-1. **Git over SSH:** add the public key printed by `make deploy` (or `ssh box-x 'cat ~/.ssh/id_ed25519.pub'`) at **github.com → Settings → SSH keys** (or as a repo deploy key for least privilege).
-2. **GitHub CLI (`gh`) API access:** run from your laptop:
-   ```bash
-   make gh-login
-   ```
-   Approve the one-time device code at `https://github.com/login/device`. Now `gh pr create`, `gh issue list`, and `gh pr review` work from the box.
+Good defaults for agent-driven repos:
+* Use `aoe` so each agent session gets its own git worktree.
+* Have agents commit to a feature branch and open a draft PR (`gh pr create --draft --fill`) rather than pushing to `main`.
+* Set `GIT_AUTHOR_EMAIL` in `.env` to your GitHub noreply address (`<id>+<user>@users.noreply.github.com`) so your personal email stays out of public commits.
 
-**Recommended Git workflow for agents:**
-* **One worktree per agent:** `aoe` automatically gives each session its own git worktree so parallel agents never clobber each other's working tree.
-* **Branch + draft PR, never push to `main`:** instruct agents to commit to a feature branch and open a draft PR (`gh pr create --draft --fill`). You review the diff on GitHub (desktop or mobile) and merge.
-* **Commit identity:** set `GIT_AUTHOR_EMAIL` in `.env` to your GitHub noreply address (`<id>+<user>@users.noreply.github.com`) so personal emails don't leak into public commits.
+## 2. Tagging agents in GitHub issues and PRs
 
----
+Add a workflow file in your target repo's `.github/workflows/`.
 
-## 2. Tagging Agents Directly in GitHub Issues & PRs
+> **Important for public repos:** Always gate triggers on `github.event.comment.author_association` (`OWNER`, `MEMBER`, or `COLLABORATOR`). Without that check, anyone on GitHub can trigger your workflow, spend your API credits, and run code in CI.
 
-Add a workflow file in **your target repo's** `.github/workflows/` to trigger an agent from any PR or issue comment.
+### `@claude` (`anthropics/claude-code-action`)
 
-> **Security rule (non-negotiable on public repos):** ALWAYS restrict triggers with `github.event.comment.author_association` (`OWNER`, `MEMBER`, or `COLLABORATOR`). Without that check, any stranger on the internet can comment `@claude` on your repo, burn your API key, and execute code in CI.
-
-### `@claude` — Claude Code Action (`anthropics/claude-code-action`)
-
-Fastest setup: run `/install-github-app` inside `claude`, or add `.github/workflows/claude.yml`:
+Run `/install-github-app` inside `claude`, or add `.github/workflows/claude.yml`:
 
 ```yaml
 name: Claude Code
@@ -59,7 +51,7 @@ jobs:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
-### `/codex` — OpenAI Codex Action (`openai/codex-action`)
+### `/codex` (`openai/codex-action`)
 
 ```yaml
 name: Codex
@@ -83,9 +75,7 @@ jobs:
           openai_api_key: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-### `/oc` — OpenCode Action (`anomalyco/opencode-action`)
-
-Works with OpenRouter, Z.AI, Zen, or any supported provider key in repo secrets:
+### `/oc` (`anomalyco/opencode-action`)
 
 ```yaml
 name: OpenCode
@@ -109,12 +99,10 @@ jobs:
           api_key: ${{ secrets.OPENCODE_API_KEY }}
 ```
 
----
+## 3. Box vs GitHub Actions
 
-## 3. Box vs GitHub Actions — When to Use Which
-
-| Need | Best tool |
+| Task | Where to run it |
 |---|---|
-| Long-running refactors, multi-agent worktrees, interactive steering, mobile/desktop GUI | **Your box** (`aoe`, `t3 serve`, `agy`, `pi`, `claude`, `opencode`, `codex`) |
-| Quick PR review, small issue fix from your phone while away from SSH | **GitHub Actions mention** (`@claude` / `/codex` / `/oc`) |
-| Private client repos with strict provider rules | **Your box** in `~/clients/<name>` ([private-workspaces.md](private-workspaces.md)) — never send client code to untrusted runners |
+| Long refactors, parallel worktrees, interactive steering | Your box (`aoe`, `t3`, `agy`, `claude`, `opencode`, `codex`, `pi`) |
+| Quick PR review or small issue fix from your phone | GitHub Actions (`@claude`, `/codex`, `/oc`) |
+| Private client code with strict provider rules | Your box in `~/clients/<name>` ([private-workspaces.md](private-workspaces.md)) |
