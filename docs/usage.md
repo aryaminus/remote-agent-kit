@@ -124,12 +124,6 @@ unset ANTHROPIC_API_KEY
 cd ~/work/<project> && exec claude "$@"
 ```
 
-**OpenCode default model:** To set a default model for bare `opencode run`, add `"model"` at the top level of `~/.config/opencode/opencode.json` (Ansible merges provider keys and preserves top-level settings):
-
-```json
-{ "model": "zai-coding-plan/glm-5.3" }
-```
-
 **GitHub CLI (`gh`):** Run `make gh-login` from your laptop and approve the device code at `https://github.com/login/device`. For tagging agents directly in GitHub PRs and issues (`@claude`, `/codex`, `/oc`), see [github-agents.md](github-agents.md).
 
 ## Daily cheat sheet
