@@ -1,0 +1,5 @@
+# Docker daemon handler — restarts only when daemon.json changes.
+- name: Restart docker
+  ansible.builtin.systemd:
+    name: docker
+    state: restarted

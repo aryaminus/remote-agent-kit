@@ -1,5 +1,7 @@
-# backups — snapshots reminder + nightly local tarballs (+ optional age
-# encryption) + retention. Off-box copy is `make backup` (rsync over Tailscale).
+# backups — nightly local tarballs (+ optional age encryption) + retention.
+# Excludes heavy reinstallable toolchains/caches (~6+ GB of browser/node/venv)
+# so 14 days of archives stay tiny and never fill a 40-80 GB disk, and uses
+# sqlite3 .backup for WAL-safe DB snapshots. Off-box copy: `make backup`.
 - name: Backup directory
   ansible.builtin.file:
     path: "{{ backup_dir }}"
@@ -22,18 +24,73 @@
     user: "{{ admin_username }}"
     state: absent
 
-- name: Nightly backup cron (hermes backup + data tarball, retention enforced)
+- name: Install nightly backup helper script
+  ansible.builtin.copy:
+    dest: /home/{{ admin_username }}/.local/bin/agentbox-backup.sh
+    owner: "{{ admin_username }}"
+    group: "{{ admin_username }}"
+    mode: "0700"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      BACKUP_DIR="{{ backup_dir }}"
+      RETENTION_DAYS="{{ backup_retention_days }}"
+      AGE_PUB="{{ age_public_key }}"
+      HERMES_DIR="/home/{{ admin_username }}/.hermes"
+
+      # Bail if < 2 GB free so backups never push the box to 100% disk.
+      FREE_KB=$(df --output=avail "$BACKUP_DIR" | tail -1 | tr -d ' ')
+      if [ "${FREE_KB:-0}" -lt 2097152 ]; then
+        echo "agentbox-backup: low disk (${FREE_KB} KB free) — skipping" >&2
+        exit 0
+      fi
+
+      {{ hermes_bin }} backup >/dev/null 2>&1 || true
+
+      STAGE="$(mktemp -d)"
+      trap 'rm -rf "$STAGE"' EXIT
+
+      # WAL-safe snapshots of any SQLite DBs inside ~/.hermes
+      if command -v sqlite3 >/dev/null 2>&1; then
+        while IFS= read -r -d '' db; do
+          rel="${db#$HERMES_DIR/}"
+          mkdir -p "$STAGE/sqlite/$(dirname "$rel")"
+          sqlite3 "$db" ".backup '$STAGE/sqlite/$rel'" 2>/dev/null || true
+        done < <(find "$HERMES_DIR" -maxdepth 3 -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -print0 2>/dev/null)
+      fi
+
+      OUT="$BACKUP_DIR/agent-$(date +%F).tar.gz"
+      # Exclude reinstallable runtimes/caches and live SQLite WAL files (snapshotted above).
+      tar -czf "$OUT" \
+        --exclude='node_modules' \
+        --exclude='.venv' \
+        --exclude='venv' \
+        --exclude='cache' \
+        --exclude='caches' \
+        --exclude='browsers' \
+        --exclude='playwright*' \
+        --exclude='chromium*' \
+        --exclude='*.db-wal' \
+        --exclude='*.db-shm' \
+        --exclude='__pycache__' \
+        -C "$HERMES_DIR" . \
+        -C "$STAGE" . 2>/dev/null || true
+
+      chmod 600 "$OUT"
+      if [ -n "$AGE_PUB" ] && command -v age >/dev/null 2>&1; then
+        age -r "$AGE_PUB" -o "$OUT.age" "$OUT" && rm -f "$OUT"
+        chmod 600 "$OUT.age"
+      fi
+
+      find "$BACKUP_DIR" -name 'agent-*.tar.gz*' -mtime "+$RETENTION_DAYS" -delete
+
+- name: Nightly backup cron (slim WAL-safe tarball, retention enforced)
   ansible.builtin.cron:
     name: "agentbox nightly backup"
     user: "{{ admin_username }}"
     hour: "3"
     minute: "0"
-    job: >-
-      {{ hermes_bin }} backup >/dev/null 2>&1;
-      f={{ backup_dir }}/agent-$(date +\%F).tar.gz;
-      tar -czf "$f" -C /home/{{ admin_username }}/.hermes . >/dev/null 2>&1
-      {% if age_public_key | length > 0 %}&& age -r {{ age_public_key }} -o "$f.age" "$f" && rm "$f"{% endif %};
-      find {{ backup_dir }} -name 'agent-*.tar.gz*' -mtime +{{ backup_retention_days }} -delete
+    job: "/home/{{ admin_username }}/.local/bin/agentbox-backup.sh >/dev/null 2>&1"
 
 - name: Snapshot reminder
   ansible.builtin.debug:

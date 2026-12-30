@@ -7,29 +7,26 @@ faces the public internet.
 
 ## 1. From your laptop terminal (zero apps beyond ssh)
 
-The one-time setup on your Mac (already done on the owner's machine):
+Run once from the repo to write a managed `~/.ssh/config` block (with
+`ControlMaster` multiplexing for instant repeated commands and keepalives for
+clean laptop sleep/wake):
 
 ```bash
-# ~/.ssh/config — plain direct door + auto-tmux interactive door:
-Host box-x
-    HostName <box-ip>
-    User <box-user>
-Host agent
-    HostName <box-ip>
-    User <box-user>
-    ForwardAgent yes   # optional — see "SSH agent on the box" below
-    RemoteCommand tmux attach-session -t main 2>/dev/null || tmux new-session -A -s main
-    RequestTTY yes
+make ssh-config
 ```
+
+That adds two shortcuts: `box-x` (direct non-tmux door for scripts, `scp`, and
+`ask.sh`) and `agent` (auto-attaching `tmux` session). To preview without
+editing `~/.ssh/config`, run `./scripts/ssh-config.sh --print`.
 
 **SSH agent on the box.** Without it, git on the box uses what the box
 itself holds (`make gh-login` credentials, any key in the box's `~/.ssh`).
-`ForwardAgent yes` additionally lends it your laptop's keys while you're
-connected — and lends them to anything running there, agents included, so
-leave it off if box-local credentials are enough. tmux panes outlive the login
-that forwarded the agent, so `make deploy` points them at a stable path
-(`~/.ssh/ssh_auth_sock`, refreshed by `~/.ssh/rc` on each forwarded login).
-Shells opened before that existed need one
+Adding `ForwardAgent yes` under `Host agent` additionally lends it your
+laptop's keys while you're connected — and lends them to anything running
+there, agents included, so leave it off if box-local credentials are enough.
+tmux panes outlive the login that forwarded the agent, so `make deploy` points
+them at a stable path (`~/.ssh/ssh_auth_sock`, refreshed by `~/.ssh/rc` on each
+forwarded login). Shells opened before that existed need one
 `export SSH_AUTH_SOCK=~/.ssh/ssh_auth_sock`. `ssh-add -l` on the box says
 "Error connecting to agent" when no forwarded login is live — expected.
 
@@ -115,54 +112,74 @@ aoe add --cmd claude    # a Claude Code session
 aoe add --cmd codex     # OpenAI Codex
 aoe add --cmd opencode  # OpenCode
 aoe add --cmd cmd       # CommandCode
+aoe add --cmd agy       # Google Antigravity CLI
+aoe add --cmd pi        # Pi coding agent (@mariozechner/pi-coding-agent)
 aoe agents              # what's detected
 ```
+
+**T3 Code GUI (`t3` — use the T3 Code app on your Mac/phone against this remote box):**
+Installed automatically in `~/.local/bin/t3`. Runs your box's Claude Code,
+Codex, Antigravity (`agy`), and other agents behind a desktop/web/mobile UI
+with synced threads, diffs, and terminals.
+
+One-time setup on the box (`ssh agent`):
+
+```bash
+# Option A — T3 Connect (easiest: works from T3 Code desktop/web/mobile, no VPN needed)
+t3 up --connect
+
+# Option B — Tailscale Serve (private tailnet HTTPS; use port 8444 so it doesn't
+# collide with Hermes API on 443 or Perch PWA on 8443)
+t3 up --tailscale-serve --tailscale-serve-port 8444
+
+# Optional: protect T3 server from OOM when heavy agents run on Linux
+t3 service protect
+```
+
+Connect from the **T3 Code desktop app on your laptop** (or web/phone):
+* Run `t3 pair` on the box to print a QR code / pairing token, then pair from
+  T3 Code on your machine (or sign in to T3 Connect if you used Option A).
+* Once linked, you can switch environments inside T3 Code on your laptop
+  between your local Mac and this remote box (`t3 environment` names/links
+  environments) — close your laptop lid and threads keep running on the box.
+* Check status anytime with `t3 status` or repair with `t3 doctor`.
 
 **Governed by default:** every host is attached to ControlKeel twice —
 per-repo (`~/work`: hooks, skills, MCP) and per-user (`~/.claude.json`,
 `~/.codex/`, `~/.config/opencode/`), so governance follows you into any
-project subdir. In opencode, press **Tab** and pick `controlkeel-operator`
-(it's listed from every directory now — it used to hide because the file
-only existed in `~/work/`); headless runs take
-`opencode run --agent controlkeel-operator "do X"`. No config key for a
-startup-default agent exists in this opencode version — Tab-select +
-`--agent` is the whole answer. (`cmd` has no CK host adapter; it runs
-plain, skills only.)
+project subdir. In opencode, press **Tab** and pick `controlkeel-operator`;
+headless runs take `opencode run --agent controlkeel-operator "do X"`. (`cmd`
+has no CK host adapter; it runs plain, skills only.)
 
-**One-time auth per CLI (yours, browser-based — we install binaries, never
-your logins). Since the kit v-docs-update, most lanes are WIRED from `.env`
-by deploy — no interactive pastes:**
+**Model & CLI auth — wired from `.env` by `make deploy` (or fast-synced anytime
+with `make models`).** Each CLI uses its own provider/subscription cleanly:
 
-| CLI | Auth lane (all verified live on the reference box) |
+| CLI | Auth lane (verified live) |
 |---|---|
-| `claude` | **Z.AI Coding Plan bridge — automatic**: when `ZAI_API_KEY` is set and `ANTHROPIC_API_KEY` is not, deploy writes `~/.claude/settings.json` pointing at Z.AI's Anthropic-compatible endpoint (`api.z.ai/api/anthropic`, GLM model aliases; proven: `claude -p --model glm-5.3` → `BRIDGE-OK` with zero manual env). Real Anthropic key in `.env` disables the bridge (never hijacks actual Anthropic billing). |
-| `codex` | ChatGPT device login (subscription lane) **or** `OPENAI_API_KEY` in `.env` → login shells (PAYG lane; bypasses the free-tier cap). Free-tier boundary is real; `codex exec` reports it plainly. |
-| `opencode` | `OPENROUTER_API_KEY` in `.env` — **auto-wired into auth.json** (plus login-shell export). Why both: env works in shells, but the TUI's connected-status and non-login contexts (aoe launching an agent process directly) read auth.json only — without the entry, `/connect` shows OpenRouter disconnected and 0 models appear there (verified live: 370 with the entry, 0 without; run proven: `OR-AUTHJSON-OK` with env explicitly unset). |
-| `opencode` Z.AI/GLM | **Auto-wired**: deploy writes BOTH `zai` (PAYG wallet) and `zai-coding-plan` (subscription) entries into `~/.local/share/opencode/auth.json` from `ZAI_API_KEY` — the provider ignores env vars, and pasting by hand is how wrong-key incidents happen. Coding-plan models: `zai-coding-plan/glm-5.3` (proven: `WIRE-OK`); PAYG models `zai/*` need wallet funds ("Insufficient balance" = wiring proven, wallet empty). |
-| `opencode` Zen | **Auto-wired** from `OPENCODE_API_KEY` (same auth.json mechanism). Account reality: valid key + *"No payment method"* = Zen workspace needs billing at opencode.ai; *"Invalid API key"* = wrong key in the slot (auto-wiring makes this class of bug extinct). |
-| `cmd` (CommandCode) | `COMMANDCODE_API_KEY` in `.env` → login shells; headless (proven: `CMD-OK`). |
-| `opencode` + CommandCode goat | **Automatic, catalog self-maintaining**: deploy fetches your live model catalog from CommandCode's OpenAI-compatible endpoint and writes TWO custom providers into `~/.config/opencode/opencode.json` (0600, key at rest like auth.json): `commandcode/*` (61 chat/completions models) + `commandcode-claude/*` (8 claude-* models via the Anthropic-Messages shape — the API requires it, verified). Re-run `make deploy` to refresh the catalog. **Plan boundaries, verified live:** `:free` models complete end-to-end (`GOAT-OK`); `MODEL_NOT_IN_PLAN` = tier gate (Pro+); *"insufficient credits"* = metered extra. Wiring is proven either way — the meter is the vendor's. |
+| `agy` (Google Antigravity) | **Two lanes:** (1) **Google account** (Free, Google AI Pro/Ultra, or Google Workspace / Team): run `agy login --no-browser` over SSH, open the URL on your laptop, paste the code back. Check with `agy login --status`. (2) **BYO Gemini API key (headless)**: put `GEMINI_API_KEY` from [aistudio.google.com/apikey](https://aistudio.google.com/apikey) in `.env` and run `make models` — Ansible exports the key and sets `{"modelProvider": "gemini"}` in `~/.gemini/antigravity-cli/settings.json` (both are required). **Remote access:** `agy remote-control start` connects the box to Antigravity Web/Mobile (`antigravity.google.com`), or run `agy --hub` on the box + `make tunnel PORT=4400` for the local web UI. |
+| `claude` | Direct Anthropic: run `claude` and `/login` with your Claude subscription, **or** set `ANTHROPIC_API_KEY` in `.env` + `make models` for pay-per-token API usage. |
+| `codex` | ChatGPT device login (subscription lane) **or** `OPENAI_API_KEY` in `.env` → shells (PAYG lane; bypasses free-tier caps). |
+| `opencode` | `OPENROUTER_API_KEY` in `.env` — auto-wired into `~/.local/share/opencode/auth.json` (mode `0600`) and shell env, so both interactive TUI (`/connect`) and non-login AoE processes see all models. |
+| `opencode` Z.AI/GLM | Auto-wired into `auth.json` for both `zai` (PAYG wallet) and `zai-coding-plan` (GLM Coding Plan subscription) from `ZAI_API_KEY`. |
+| `opencode` Zen | Auto-wired from `OPENCODE_API_KEY` into `auth.json`. *"No payment method"* = Zen workspace needs billing at opencode.ai. |
+| `pi` (Pi coding agent) | Reads `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or `OPENROUTER_API_KEY` from shell env (exported automatically by `model-keys.sh`), or run `pi` and use `/login`. |
+| `cmd` (CommandCode) | `COMMANDCODE_API_KEY` in `.env` → shells; runs headless. |
+| `opencode` + CommandCode goat | Deploy fetches your live model catalog from `api.commandcode.ai/provider/v1/models` and writes `commandcode/*` (OpenAI chat/completions) + `commandcode-claude/*` (Anthropic Messages) into `~/.config/opencode/opencode.json` (mode `0600`). Refresh anytime with `make models`. Transient API errors warn and keep the previous catalog. |
 
-**One project on your own Claude subscription, the bridge for the rest.** The
-bridge lives in `~/.claude/settings.json`, so every `claude` session on the
-box goes to Z.AI. When one project should reach Anthropic instead (a client
-whose material may only go to the provider you already use elsewhere, or
-work that needs a specific model), give it its own config dir:
+**Per-project Claude profile (optional):** If a client project needs a separate
+Anthropic account or isolated MCP/settings from your main `~/.claude`, wrap it
+with `CLAUDE_CONFIG_DIR`:
 
 ```bash
 # ~/.local/bin/<project>-claude
-export CLAUDE_CONFIG_DIR="$HOME/.claude-<project>"      # no bridge settings here
-unset ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+export CLAUDE_CONFIG_DIR="$HOME/.claude-<project>"
+unset ANTHROPIC_API_KEY
 cd ~/work/<project> && exec claude "$@"
 ```
 
-First run: accept the folder-trust prompt, then `/login` with your Claude
-account (the URL opens on your laptop; paste the code back). The project's
-own `.claude/settings*.json` (hooks, permissions) still load; user-level
-state — MCP registrations, the ControlKeel hooks deploy writes — lives per
-config dir, so re-add what the project needs (`claude mcp add …` with the
-same `CLAUDE_CONFIG_DIR`). Check it: `CLAUDE_CONFIG_DIR=… claude -p hi`
-before login must say "Not logged in", not answer through Z.AI.
+First run: accept the folder-trust prompt, then `/login` with that account.
+The project's own `.claude/settings*.json` still loads; user-level MCP
+registrations live per config dir.
 
 Agent subscriptions are billed by their vendors — separate from the ~€9.99
 box and the free-tier Nous model your Hermes brain uses.
@@ -182,7 +199,8 @@ locally:
 
 It waits for your approval, verifies the session, and cleans up after
 itself. Already logged in? It just says so and exits 0. Codes expire —
-rerun the script for a fresh one.
+rerun the script for a fresh one. For tagging agents directly inside GitHub
+issues & PRs (`@claude`, `/codex`, `/oc`), see `docs/github-agents.md`.
 
 **OpenCode Zen + free models (verified live):** Zen's own auth accepts a
 key, but its default endpoint may answer *"no payment method"* — pass an
@@ -229,11 +247,14 @@ doesn't manage this file):
 ## Daily cheat sheet
 
 ```bash
-make ssh        # straight onto the box (from the repo)
+make ssh        # straight onto the box (tailnet if up, else hosts.yml / terraform IP)
+make ssh-config # write 'ssh agent' (auto-tmux) + 'ssh box-x' into ~/.ssh/config
 make doctor     # 7-point health, logged
 make logs       # follow the gateway journal
+make models     # fast sync of .env model keys + provider catalogs (~5s)
+make update     # backup → hermes update → agy update → restart → doctor
 make backup     # pull the newest tarball off-box
-make pair       # phone pairing instructions + your HTTPS address
-make tunnel PORT=4300   # reach an app a devcontainer publishes on the box
+make pair-qr    # print phone pairing QR right in this terminal
+make tunnel PORT=4400   # reach a devcontainer app or `agy --hub` on localhost
 make allow-ip   # home IP changed (ssh times out, ping answers)? re-pin the edge rule
 ```

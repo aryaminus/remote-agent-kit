@@ -6,6 +6,32 @@
     name: docker.io
     state: present
 
+- name: Configure Docker log rotation (prevent agent containers from filling disk)
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      }
+  notify: Restart docker
+
+- name: Weekly prune of unused Docker images older than 7 days (never touches running containers/volumes)
+  ansible.builtin.cron:
+    name: "agentbox docker image prune"
+    user: root
+    weekday: "0"
+    hour: "4"
+    minute: "30"
+    job: "docker image prune -f --filter 'until=168h' >/dev/null 2>&1"
+    state: "{{ 'present' if docker_auto_prune | default(true) else 'absent' }}"
+
 - name: admin user in the docker group
   ansible.builtin.user:
     name: "{{ admin_username }}"
@@ -65,6 +91,47 @@
     - { cmd: 'export PATH="$HOME/.local/bin:$PATH"; curl -fsSL https://opencode.ai/install | bash', creates: '/home/{{ admin_username }}/.opencode/bin/opencode' }
   when: install_agent_clis | default(true)
 
+- name: Install Google Antigravity CLI (agy — official installer → ~/.local/bin/agy)
+  # Auth options after install:
+  #   1) Google account (free/Pro/Ultra/Workspace): `agy login --no-browser`
+  #   2) BYO Gemini API key (headless): set GEMINI_API_KEY in .env (auto-wired below)
+  # Remote web/mobile control: `agy remote-control start` or `agy --hub`.
+  ansible.builtin.shell:
+    cmd: curl -fsSL https://antigravity.google/cli/install.sh | bash
+    creates: /home/{{ admin_username }}/.local/bin/agy
+    executable: /bin/bash
+  become_user: "{{ admin_username }}"
+  become: true
+  when:
+    - install_agent_clis | default(true)
+    - install_agy_cli | default(true)
+
+- name: Install Pi coding agent CLI (@mariozechner/pi-coding-agent → ~/.local/bin/pi)
+  # Reads ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
+  # from shell env (exported by model-keys.sh), or use `/login` inside `pi`.
+  ansible.builtin.shell:
+    cmd: export PATH="$HOME/.local/bin:$PATH"; npm install -g @mariozechner/pi-coding-agent
+    creates: /home/{{ admin_username }}/.local/bin/pi
+    executable: /bin/bash
+  become_user: "{{ admin_username }}"
+  become: true
+  when:
+    - install_agent_clis | default(true)
+    - install_pi_cli | default(true)
+
+- name: Install T3 Code (pingdotgg/t3code — remote coding-agent UI → ~/.local/bin/t3)
+  # Official release installer (sha256-verified archive, zero Node dependency).
+  # Start on demand: `t3 serve` + `t3 pair` (or persistent: `t3 service install`).
+  ansible.builtin.shell:
+    cmd: curl -fsSL https://t3.codes/install.sh | sh
+    creates: /home/{{ admin_username }}/.local/bin/t3
+    executable: /bin/bash
+  become_user: "{{ admin_username }}"
+  become: true
+  when:
+    - install_agent_clis | default(true)
+    - install_t3code | default(true)
+
 - name: Symlink opencode where AoE's PATH sees it
   # opencode's installer targets ~/.opencode/bin (+bashrc line). AoE detects
   # via standard PATH, so link it into ~/.local/bin — works for login shells
@@ -88,7 +155,7 @@
 
 - name: GitHub CLI apt source
   ansible.builtin.apt_repository:
-    repo: "deb [arch={{ ansible_architecture_map[ansible_architecture] | default('amd64') }} signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main"
+    repo: "deb [arch={{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }} signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main"
     filename: github-cli
     state: present
 
@@ -110,7 +177,7 @@
 
 - name: Box GitHub deploy/operator keypair
   ansible.builtin.command:
-    cmd: ssh-keygen -t ed25519 -N "" -f /home/{{ admin_username }}/.ssh/id_ed25519 -C "hermes-agent-box"
+    cmd: ssh-keygen -t ed25519 -N "" -f /home/{{ admin_username }}/.ssh/id_ed25519 -C "{{ agent_hostname }}"
     creates: /home/{{ admin_username }}/.ssh/id_ed25519
   become_user: "{{ admin_username }}"
   become: true
@@ -177,11 +244,13 @@
     - { key: 'OPENROUTER_API_KEY', value: "{{ lookup('env', 'OPENROUTER_API_KEY') }}" }
     - { key: 'ANTHROPIC_API_KEY', value: "{{ lookup('env', 'ANTHROPIC_API_KEY') }}" }
     - { key: 'OPENAI_API_KEY', value: "{{ lookup('env', 'OPENAI_API_KEY') }}" }
+    - { key: 'GEMINI_API_KEY', value: "{{ lookup('env', 'GEMINI_API_KEY') }}" }
     - { key: 'COMMANDCODE_API_KEY', value: "{{ lookup('env', 'COMMANDCODE_API_KEY') }}" }
     - { key: 'ZAI_API_KEY', value: "{{ lookup('env', 'ZAI_API_KEY') }}" }
     - { key: 'OPENCODE_API_KEY', value: "{{ lookup('env', 'OPENCODE_API_KEY') }}" }
   when: item.value | length > 0
   no_log: true
+  tags: [models]
 
 # ControlKeel governance (ck_* MCP + attach companions) for every agent host.
 # Installs the CK CLI once (upstream release pinned by version var, idempotent),
@@ -299,7 +368,7 @@
 #      endpoint (api.z.ai/api/anthropic) — claude runs on it with model
 #      aliases (proven: ZAI-CLAUDE-OK). Only when no real Anthropic key.
 
-- name: Export model keys into login shells (profile.d sources the 0600 env file)
+- name: Export model keys into login shells (profile.d sources the 0600 env file safely)
   ansible.builtin.copy:
     dest: /etc/profile.d/model-keys.sh
     owner: root
@@ -307,50 +376,116 @@
     mode: "0644"
     content: |
       # remote-agent-kit: surface operator model keys (from ~/.hermes/.env,
-      # 0600) to agent CLIs in login shells. opencode reads OPENROUTER_API_KEY
-      # natively; codex reads OPENAI_API_KEY; cmd reads COMMANDCODE_API_KEY.
-      # Only *_API_KEY lines — never gateway-only vars (dashboard password etc).
+      # 0600) to agent CLIs. Only *_API_KEY lines — never gateway-only secrets.
       _rk_env="$HOME/.hermes/.env"
       if [ -r "$_rk_env" ]; then
-        for _rk_line in $(grep -E '^[A-Z0-9_]+_API_KEY=' "$_rk_env"); do
-          export "$_rk_line"
-        done
+        while IFS='=' read -r _rk_k _rk_v; do
+          case "$_rk_k" in
+            [A-Z0-9_]*_API_KEY)
+              [ -n "$_rk_v" ] && export "$_rk_k=$_rk_v"
+              ;;
+          esac
+        done < "$_rk_env"
       fi
-      unset _rk_env _rk_line
+      unset _rk_env _rk_k _rk_v
   when: install_agent_clis | default(true)
+  tags: [models]
+
+- name: Source model keys in interactive non-login shells (tmux panes, subshells)
+  ansible.builtin.blockinfile:
+    path: /home/{{ admin_username }}/.bashrc
+    create: true
+    owner: "{{ admin_username }}"
+    group: "{{ admin_username }}"
+    mode: "0644"
+    marker: "# {mark} remote-agent-kit: model keys"
+    block: |
+      [ -r /etc/profile.d/model-keys.sh ] && . /etc/profile.d/model-keys.sh
+  when: install_agent_clis | default(true)
+  tags: [models]
+
+- name: Wire agy CLI to Gemini API key when GEMINI_API_KEY is supplied
+  # Per Antigravity docs, GEMINI_API_KEY alone has no effect until
+  # ~/.gemini/antigravity-cli/settings.json sets {"modelProvider": "gemini"}.
+  # Skipped when GEMINI_API_KEY is unset so `agy login --no-browser` (Google
+  # account / Workspace plan) remains the default.
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      mkdir -p "$HOME/.gemini/antigravity-cli"
+      python3 - <<'PYEOF'
+      import json, os
+      p = os.path.expanduser("~/.gemini/antigravity-cli/settings.json")
+      try:
+          with open(p) as fh:
+              d = json.load(fh)
+      except Exception:
+          d = {}
+      if d.get("modelProvider") == "gemini":
+          print("OK")
+      else:
+          d["modelProvider"] = "gemini"
+          tmp = p + ".tmp"
+          fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          with os.fdopen(fd, "w") as fh:
+              json.dump(d, fh, indent=2)
+          os.replace(tmp, p)
+          print("CHANGED")
+      PYEOF
+    executable: /bin/bash
+  become_user: "{{ admin_username }}"
+  become: true
+  register: rk_agy_settings
+  changed_when: rk_agy_settings.stdout | default('OK') == 'CHANGED'
+  when:
+    - install_agent_clis | default(true)
+    - install_agy_cli | default(true)
+    - lookup('env', 'GEMINI_API_KEY') | length > 0
+  tags: [models]
 
 - name: Wire opencode auth.json from operator keys (openrouter + zai + zai-coding-plan + Zen)
-  # Same key, two Z.AI billing tracks: zai/* = PAYG wallet, zai-coding-plan/*
-  # = GLM Coding Plan subscription (endpoint api.z.ai/api/coding/paas/v4).
-  # OpenRouter is env-readable in login shells, but auth.json is what the
-  # TUI's /connect reads AND what non-login contexts (aoe launching an agent
-  # process directly) get — without an entry it shows disconnected and 0
-  # models there (verified live: 370 models with env, 0 without).
-  # OAuth-typed entries (if a user logged in that way) are never touched.
+  # Secrets passed via environment (never CLI args / /proc/<pid>/cmdline) and
+  # written atomically with mode 0600. OAuth entries are never overwritten.
   ansible.builtin.shell:
     cmd: |
       set -euo pipefail
       AUTH="$HOME/.local/share/opencode/auth.json"
-      mkdir -p "$(dirname "$AUTH")"; touch "$AUTH"; chmod 600 "$AUTH"
-      python3 - "$AUTH" '{{ lookup("env", "OPENROUTER_API_KEY") }}' '{{ lookup("env", "ZAI_API_KEY") }}' '{{ lookup("env", "OPENCODE_API_KEY") }}' <<'PYEOF'
+      mkdir -p "$(dirname "$AUTH")"
+      python3 - "$AUTH" <<'PYEOF'
       import json, os, sys
-      auth_path, or_key, zai_key, zen_key = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+      auth_path = sys.argv[1]
+      keys = (
+          ("openrouter", os.environ.get("RK_OR_KEY", "")),
+          ("zai", os.environ.get("RK_ZAI_KEY", "")),
+          ("zai-coding-plan", os.environ.get("RK_ZAI_KEY", "")),
+          ("opencode", os.environ.get("RK_ZEN_KEY", "")),
+      )
       try:
-          d = json.load(open(auth_path))
+          with open(auth_path) as fh:
+              d = json.load(fh)
       except Exception:
           d = {}
       changed = False
-      for provider, key in (("openrouter", or_key), ("zai", zai_key), ("zai-coding-plan", zai_key), ("opencode", zen_key)):
+      for provider, key in keys:
           if not key:
               continue
           cur = d.get(provider)
           if cur is None or (cur.get("type") == "api" and cur.get("key") != key):
               d[provider] = {"type": "api", "key": key}
               changed = True
-      json.dump(d, open(auth_path, "w"), indent=2)
+      if changed or not os.path.exists(auth_path):
+          tmp = auth_path + ".tmp"
+          fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          with os.fdopen(fd, "w") as fh:
+              json.dump(d, fh, indent=2)
+          os.replace(tmp, auth_path)
       print("CHANGED" if changed else "OK")
       PYEOF
     executable: /bin/bash
+  environment:
+    RK_OR_KEY: "{{ lookup('env', 'OPENROUTER_API_KEY') }}"
+    RK_ZAI_KEY: "{{ lookup('env', 'ZAI_API_KEY') }}"
+    RK_ZEN_KEY: "{{ lookup('env', 'OPENCODE_API_KEY') }}"
   become_user: "{{ admin_username }}"
   become: true
   register: rk_authjson
@@ -359,56 +494,60 @@
   when:
     - install_agent_clis | default(true)
     - (lookup('env', 'OPENROUTER_API_KEY') | length > 0) or (lookup('env', 'ZAI_API_KEY') | length > 0) or (lookup('env', 'OPENCODE_API_KEY') | length > 0)
+  tags: [models]
 
-- name: Z.AI Coding Plan as Claude Code backend (Anthropic-compatible endpoint)
-  # GLM Coding Plan officially supports Claude Code via
-  # ANTHROPIC_BASE_URL=api.z.ai/api/anthropic + ANTHROPIC_AUTH_TOKEN=<zai key>.
-  # Skipped when a real ANTHROPIC_API_KEY exists (never hijack actual Anthropic
-  # billing). Writes ~/.claude/settings.json env block (merged, not clobbered).
+- name: Remove legacy Z.AI→Claude bridge from ~/.claude/settings.json (if present)
+  # Each CLI uses its own native provider: Claude Code talks to Anthropic
+  # directly (/login or ANTHROPIC_API_KEY); Z.AI stays in OpenCode (zai/* and
+  # zai-coding-plan/*). Cleans up boxes deployed with the old bridge without
+  # touching any other user settings in ~/.claude/settings.json.
   ansible.builtin.shell:
     cmd: |
       set -euo pipefail
-      mkdir -p "$HOME/.claude"
-      python3 - <<'PYEOF'
-      import json, os
-      p = os.path.expanduser("~/.claude/settings.json")
+      p="$HOME/.claude/settings.json"
+      [ -f "$p" ] || { echo "OK"; exit 0; }
+      python3 - "$p" <<'PYEOF'
+      import json, os, sys
+      p = sys.argv[1]
       try:
-          d = json.load(open(p))
+          with open(p) as fh:
+              d = json.load(fh)
       except Exception:
-          d = {}
-      d["env"] = {
-          "ANTHROPIC_BASE_URL": "https://api.z.ai/api/anthropic",
-          "ANTHROPIC_AUTH_TOKEN": os.environ["RK_ZAI_KEY"],
-          "ANTHROPIC_DEFAULT_SONNET_MODEL": "glm-5.3",
-          "ANTHROPIC_DEFAULT_OPUS_MODEL": "glm-5.3",
-          "ANTHROPIC_DEFAULT_HAIKU_MODEL": "glm-5.3-flash",
-      }
-      json.dump(d, open(p, "w"), indent=2)
-      print("OK")
+          print("OK"); raise SystemExit(0)
+      env = d.get("env")
+      if isinstance(env, dict) and "api.z.ai" in str(env.get("ANTHROPIC_BASE_URL", "")):
+          for k in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN",
+                    "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                    "ANTHROPIC_DEFAULT_HAIKU_MODEL"):
+              env.pop(k, None)
+          if not env:
+              d.pop("env", None)
+          tmp = p + ".tmp"
+          fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          with os.fdopen(fd, "w") as fh:
+              json.dump(d, fh, indent=2)
+          os.replace(tmp, p)
+          print("CHANGED")
+      else:
+          print("OK")
       PYEOF
     executable: /bin/bash
-  environment:
-    RK_ZAI_KEY: "{{ lookup('env', 'ZAI_API_KEY') }}"
   become_user: "{{ admin_username }}"
   become: true
-  register: rk_claude_bridge
-  changed_when: false
-  no_log: true
-  when:
-    - install_agent_clis | default(true)
-    - lookup('env', 'ZAI_API_KEY') | length > 0
-    - lookup('env', 'ANTHROPIC_API_KEY') | length == 0
+  register: rk_claude_cleanup
+  changed_when: rk_claude_cleanup.stdout | default('OK') == 'CHANGED'
+  when: install_agent_clis | default(true)
+  tags: [models]
+
+- name: Remove legacy claude-direct wrapper (claude is now direct Anthropic by default)
+  ansible.builtin.file:
+    path: /home/{{ admin_username }}/.local/bin/claude-direct
+    state: absent
+  tags: [models]
 
 - name: CommandCode as opencode provider (goat subscription, catalog fetched live)
-  # CommandCode (cmd CLI) exposes an OpenAI-compatible endpoint for goat
-  # subscribers: api.commandcode.ai/provider/v1 (69+ models: claude-*, gpt-*,
-  # qwen, gemini, grok…). opencode has no native provider for it, so this task
-  # writes a custom @ai-sdk/openai-compatible block into the user config —
-  # MODEL LIST GENERATED FROM /v1/models AT DEPLOY TIME (never stale, never
-  # hardcoded; re-run `make deploy` to refresh the catalog). Key goes in as a
-  # literal (config chmod 600 — same at-rest class as opencode's auth.json)
-  # because {env:} breaks in non-login contexts (aoe launching agents
-  # directly), which was the openrouter lesson.
+  # Writes atomically with mode 0600. Transient API errors warn and preserve
+  # the existing catalog instead of breaking `make deploy`.
   ansible.builtin.shell:
     cmd: |
       set -euo pipefail
@@ -422,26 +561,25 @@
       req = urllib.request.Request(
           "https://api.commandcode.ai/provider/v1/models",
           headers={"Authorization": "Bearer " + key,
-                   # their WAF 403s the default python-urllib UA (verified:
-                   # curl works, urllib doesn't — same key)
                    "User-Agent": "remote-agent-kit/1.0"})
-      with urllib.request.urlopen(req, timeout=20) as r:
-          catalog = json.load(r).get("data", [])
+      try:
+          with urllib.request.urlopen(req, timeout=20) as r:
+              catalog = json.load(r).get("data", [])
+      except Exception as exc:
+          print("WARN catalog fetch failed (%s) — keeping existing config" % exc)
+          raise SystemExit(0)
       ids = sorted(m["id"] for m in catalog)
       if not ids:
-          raise SystemExit("empty model catalog")
-      # Two protocol shapes (verified live against the API): claude-* models
-      # must use the Anthropic Messages shape (/provider/v1/messages); the
-      # rest use OpenAI chat/completions. Plan gates answer with
-      # MODEL_NOT_IN_PLAN (tier) or "insufficient credits" (metered) — those
-      # are account-side; :free models complete, proving the wiring.
+          print("WARN empty model catalog — keeping existing config")
+          raise SystemExit(0)
       def mk(i):
           return {"name": i, "tools": True}
       openai_models = {i: mk(i) for i in ids if not i.startswith("claude-")}
       anthropic_models = {i: mk(i) for i in ids if i.startswith("claude-")}
       p = os.path.expanduser("~/.config/opencode/opencode.json")
       try:
-          d = json.load(open(p))
+          with open(p) as fh:
+              d = json.load(fh)
       except Exception:
           d = {}
       d.setdefault("provider", {})["commandcode"] = {
@@ -466,11 +604,14 @@
       before = open(p).read() if os.path.exists(p) else ""
       after = json.dumps(d, indent=2)
       if after != before:
-          with open(p, "w") as fh:
+          tmp = p + ".tmp"
+          fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          with os.fdopen(fd, "w") as fh:
               fh.write(after)
-          os.chmod(p, 0o600)
+          os.replace(tmp, p)
           print("CHANGED %d models (%d anthropic-shaped)" % (len(ids), len(anthropic_models)))
       else:
+          os.chmod(p, 0o600)
           print("OK %d models (%d anthropic-shaped)" % (len(ids), len(anthropic_models)))
       PYEOF
     executable: /bin/bash
@@ -478,10 +619,10 @@
   become: true
   register: rk_cc_provider
   changed_when: (rk_cc_provider.stdout | default('OK')).startswith('CHANGED')
-  failed_when: rk_cc_provider.rc != 0
   when:
     - install_agent_clis | default(true)
     - lookup('env', 'COMMANDCODE_API_KEY') | length > 0
+  tags: [models]
 
 - name: Show detected agents
   ansible.builtin.debug:

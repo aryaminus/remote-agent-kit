@@ -15,7 +15,7 @@ working simple system):
 
 * Terraform owns what is *stateful and reviewable*: firewall, server, key.
   `make plan` shows the diff before money moves (Map ≠ Territory guard).
-* Ansible owns what is *re-runnable*: 7 idempotent roles. `make deploy`
+* Ansible owns what is *re-runnable*: 9 idempotent roles. `make deploy`
   twice = no-op twice. cloud-init runs once (first boot minimum), Ansible
   runs forever — never put converge-logic in cloud-init.
 * bash owns what is *small and linear*: preflight, doctor, backup, rollback,

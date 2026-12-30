@@ -15,10 +15,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 RK_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+. "$RK_LIB_DIR/lib.sh"
 
-HOST="$(terraform -chdir=terraform output -raw server_ipv4 2>/dev/null || true)"
-[[ -n "$HOST" ]] || { echo "No terraform output. Run: make apply"; exit 2; }
-INV_USER="$(grep -m1 ansible_user ansible/inventory/hosts.yml 2>/dev/null | awk '{print $2}' || echo agentbox)"
+HOST="$(rk_ssh_host || true)"
+[[ -n "$HOST" ]] || { echo "No box host found (run make apply or fill hosts.yml)."; exit 2; }
+INV_USER="$(rk_ssh_user)"
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 ${INV_USER}@${HOST}"
 SRC="$HOME/controlkeel/controlkeel.db"
 [[ -f "$SRC" ]] || { echo "No local CK database at $SRC"; exit 2; }
@@ -65,9 +67,9 @@ rsync -az "$STAGE/controlkeel.db" "$STAGE/project.json" "${INV_USER}@${HOST}:~/c
 echo "  ✓ main store transferred"
 
 for p in $PROJECTS; do
-  if [[ -f ""$DEV_ROOT/$p/controlkeel/controlkeel.db"" ]]; then
+  if [[ -f "$DEV_ROOT/$p/controlkeel/controlkeel.db" ]]; then
     mkdir -p "$STAGE/$p"
-    sqlite3 ""$DEV_ROOT/$p/controlkeel/controlkeel.db"" ".backup '$STAGE/$p/controlkeel.db'"
+    sqlite3 "$DEV_ROOT/$p/controlkeel/controlkeel.db" ".backup '$STAGE/$p/controlkeel.db'"
     # bin/ (machine shims), shm/locks (transient) stay behind; db + the rest go.
     rsync -az --exclude 'bin/' --exclude '*-shm' --exclude '*.lock' \
       "$STAGE/$p/controlkeel.db" "${INV_USER}@${HOST}:~/work/$p/controlkeel.db.tmp" \

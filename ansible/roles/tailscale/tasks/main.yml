@@ -46,6 +46,7 @@
     timeout: 30
   delegate_to: localhost
   become: false
+  when: lock_ssh_to_tailnet | default(false)
 
 - name: Disable ssh.socket (socket activation ignores ListenAddress)
   # Ubuntu 24.04: an active ssh.socket owns 0.0.0.0:22 and bypasses the
@@ -68,17 +69,15 @@
     state: started
 
 - name: Bind sshd to tailnet IP + localhost only (or public, per operator choice)
-  # lock_ssh_to_tailnet: true  → sshd answers ONLY on the tailnet (default,
-  #   most conservative; requires Tailscale on every client).
-  # lock_ssh_to_tailnet: false → sshd answers publicly too. Still safe-ish:
-  #   key-only auth, no root password, fail2ban, and the Hetzner edge
-  #   firewall's SSH rule can pin it to the operator's IP (my_ip in tfvars).
-  #   Chosen by operators who don't want a VPN client on their laptop.
-  #   The API/dashboard/serve STAY tailnet-only either way.
+  # lock_ssh_to_tailnet: false (default) → sshd answers publicly too (key-only,
+  #   no root password, fail2ban, Hetzner edge firewall pinned to my_ip).
+  #   API/dashboard/serve STAY tailnet-only either way.
+  # lock_ssh_to_tailnet: true  → sshd answers ONLY on the tailnet (requires
+  #   Tailscale on every client, including your laptop).
   ansible.builtin.lineinfile:
     path: /etc/ssh/sshd_config
     regexp: '^#?ListenAddress'
-    state: "{{ 'present' if lock_ssh_to_tailnet | default(true) else 'absent' }}"
+    state: "{{ 'present' if lock_ssh_to_tailnet | default(false) else 'absent' }}"
     line: "ListenAddress {{ ts_ip.stdout }}\nListenAddress 127.0.0.1"
   notify: Restart sshd
 
@@ -88,6 +87,13 @@
     port: "22"
     proto: tcp
     from_ip: 100.64.0.0/10
+
+- name: UFW — drop public OpenSSH rule when SSH is locked to tailnet
+  community.general.ufw:
+    rule: allow
+    name: OpenSSH
+    delete: true
+  when: lock_ssh_to_tailnet | default(false)
 
 - name: Allow tailscaled operator for serve config (one-time, least privilege)
   # Lets the admin user manage `tailscale serve` without root afterwards.

@@ -18,3 +18,12 @@
 - name: Reload system systemd
   ansible.builtin.systemd:
     daemon_reload: true
+
+- name: Restart gateway
+  ansible.builtin.systemd:
+    name: hermes-gateway
+    scope: user
+    state: restarted
+    daemon_reload: true
+  become_user: "{{ admin_username }}"
+  become: true

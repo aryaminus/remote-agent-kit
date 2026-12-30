@@ -12,13 +12,14 @@
 # ⚠️ THE QR IS A CREDENTIAL — full agent shell. Trusted camera, trusted room.
 set -euo pipefail
 
-HOST="$(terraform -chdir=terraform output -raw server_ipv4 2>/dev/null || true)"
-[[ -n "$HOST" ]] || { echo "No terraform output. Run: make apply"; exit 2; }
-INV_USER="$(grep -m1 ansible_user ansible/inventory/hosts.yml 2>/dev/null | awk '{print $2}' || echo agentbox)"
-SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 ${INV_USER}@${HOST}"
 RK_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$RK_LIB_DIR/lib.sh"
+
+HOST="$(rk_ssh_host || true)"
+[[ -n "$HOST" ]] || { echo "No box host found (run make apply or fill hosts.yml)."; exit 2; }
+INV_USER="$(rk_ssh_user)"
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 ${INV_USER}@${HOST}"
 HTTPS_URL="${AGENT_URL:-$(rk_https_url)}"
 
 if [[ "${1:-}" == "--qr" ]]; then
@@ -44,15 +45,7 @@ fi
 
 echo "remote-agent-kit · pair"
 echo
-# iOS REQUIRES the https MagicDNS name (ATS refuses cleartext to 100.x) —
-# perch-site's --tailscale mode prints the http://100.x address, which
-# ANDROID can use but iPHONES CANNOT. Derive the https serve URL and pass
-# it explicitly via --url (verified live: health 200 + QR carries the
-# https address + the API key for manual entry).
-RK_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck disable=SC1091
-. "$RK_LIB_DIR/lib.sh"
-HTTPS_URL="${AGENT_URL:-$(rk_https_url)}"
+# iOS requires the https MagicDNS name (ATS refuses cleartext to 100.x).
 echo "1) Tailscale: a private network, not a session — nothing to keep running."
 echo "   - Mac terminal/SSH: NOT needed (plain public SSH, key-only)."
 echo "   - iPhone (Perch): REQUIRED, signed in, same account. No need to keep"

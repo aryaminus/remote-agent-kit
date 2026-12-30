@@ -11,19 +11,25 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MSG="${1:?usage: ask.sh \"your question\"}"
-# Exec-door ssh alias. ssh -G answers for ANY name, so probe for a real
-# configured host: try box-x (docs default), then hermes-x (owner's box).
-# Override with ASK_SSH_HOST if your alias differs.
+RK_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+. "$RK_LIB_DIR/lib.sh"
+
+# Exec-door ssh alias: prefer box-x / hermes-x in ~/.ssh/config (created by
+# `make ssh-config`), else fall back directly to rk_ssh_user@rk_ssh_host so
+# ask.sh works out of the box even before ssh-config is generated.
 pick_host() {
   local a
   for a in box-x hermes-x; do
     a_cfg="$(ssh -G "$a" 2>/dev/null | awk -v h="$a" '$1=="hostname" && $2!=h {print "yes"; exit}')"
     [[ -n "$a_cfg" ]] && { echo "$a"; return; }
   done
-  echo ""
+  local h
+  h="$(rk_ssh_host || true)"
+  [[ -n "$h" ]] && echo "$(rk_ssh_user)@${h}" || echo ""
 }
 ASK_HOST="${ASK_SSH_HOST:-$(pick_host)}"
-[[ -n "$ASK_HOST" ]] || { echo "No ssh alias 'box-x' or 'hermes-x' in ~/.ssh/config (or set ASK_SSH_HOST)."; exit 1; }
+[[ -n "$ASK_HOST" ]] || { echo "No box host found. Run 'make ssh-config' or set ASK_SSH_HOST."; exit 1; }
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 ${ASK_HOST}"
 MODE="${ASK_TRANSPORT:-auto}"
 mkdir -p logs

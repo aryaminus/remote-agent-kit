@@ -8,8 +8,9 @@ tailnet for private phone/API access, and installs [Hermes Agent](https://github
 with an optional Telegram gateway, a tailnet API + dashboard for the
 [Perch](https://aryaminus.github.io/perch-site/) phone client (native or PWA),
 and isolated multi-agent coding sessions
-([Agent of Empires](https://github.com/agent-of-empires/agent-of-empires):
-Claude Code, Codex CLI, OpenCode, CommandCode).
+([Agent of Empires](https://github.com/agent-of-empires/agent-of-empires) and
+[T3 Code](https://github.com/pingdotgg/t3code):
+Claude Code, Codex CLI, OpenCode, CommandCode, Google Antigravity `agy`, and Pi).
 
 > This is a **bootstrap / infra-template repo**, not dotfiles. Dotfiles configure
 > a laptop; this repo provisions a server. Terraform owns provisioning
@@ -88,11 +89,12 @@ No laptop VPN needed for terminal use: `lock_ssh_to_tailnet: false`
 all services stay tailnet-only. Daily driver commands and the phone
 setup: `docs/usage.md`.
 
-Day to day: `make ssh`, `make logs`, `make backup`. Full lifecycle in
+Day to day: `make ssh` (or `make ssh-config` once, then `ssh agent`), `make logs`,
+`make models`, `make update`, `make backup`. Full lifecycle in
 `docs/ops-runbook.md`. Private repos, client toolkits (devcontainers), and
 keeping confidential work away from the box's agents: `docs/private-workspaces.md`. Costs in `docs/costs.md` (~€9.99/mo VPS + $5–20/mo model
-usage). Other hosts evaluated in `docs/alternatives.md` (exe.dev, box, Eve);
-agent-readable repo index in `docs/llms.txt`.
+usage). Other hosts and agent runtimes evaluated in `docs/alternatives.md`
+(exe.dev, boat, Eve, OpenClaw/OpenCode); agent-readable repo index in `docs/llms.txt`.
 
 ## Layout
 
@@ -108,14 +110,13 @@ docs/                       usage (daily driver), access, runbook, costs, ADRs
 
 ## Non-goals (YAGNI — deliberately out of scope)
 
-* No multi-region / HA / autoscaling. One box, snapshots, backups. The failure
-  domain is small on purpose; scale when Gilb's numbers say so, not before.
+* No multi-region / HA / autoscaling. One box, snapshots, backups. Keep the
+  failure domain small until you actually need more.
 * No public reverse proxy / 80-443 rules shipped. Add them only per
   `docs/privacy-considerations.md`.
 * No ARM support (gateway crash-loops under systemd there — documented, not fixed here).
 * No secrets management service — `.env` 0600 + `.gitignore` + CI scan is the
-  whole system at this scale (Tesler's complexity has to live somewhere; here
-  it lives in operator discipline, written down in `docs/prereqs.md`).
+  whole system at this scale (see `docs/prereqs.md`).
 
 ## Safety
 

@@ -7,9 +7,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-HOST="$(terraform -chdir=terraform output -raw server_ipv4 2>/dev/null || true)"
-INV_USER="$(grep -m1 ansible_user ansible/inventory/hosts.yml 2>/dev/null | awk '{print $2}' || echo agentbox)"
-[[ -n "$HOST" ]] || { echo "No terraform output. Run: make apply"; exit 2; }
+RK_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+. "$RK_LIB_DIR/lib.sh"
+
+HOST="$(rk_ssh_host || true)"
+INV_USER="$(rk_ssh_user)"
+[[ -n "$HOST" ]] || { echo "No box host found (run make apply or fill hosts.yml)."; exit 2; }
 SSH="ssh ${INV_USER}@${HOST}"
 
 FILE="${1:-}"

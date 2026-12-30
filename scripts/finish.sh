@@ -59,10 +59,12 @@ else
   # ListenAddress — disable it or the lockdown silently doesn't happen
   # (live-tested: config said tailnet-only, socket still answered publicly).
   sudo systemctl disable --now ssh.socket >/dev/null 2>&1 || true
+  sudo systemctl enable ssh >/dev/null 2>&1 || true
   sudo sed -i -E '/^ListenAddress/d' /etc/ssh/sshd_config
   printf 'ListenAddress %s\nListenAddress 127.0.0.1\n' "$TIP" | sudo tee -a /etc/ssh/sshd_config >/dev/null
   sudo systemctl restart ssh
   sudo ufw allow from 100.64.0.0/10 to any port 22 proto tcp
+  sudo ufw delete allow OpenSSH >/dev/null 2>&1 || true
   sudo ufw allow from 100.64.0.0/10 to any port "$API_PORT" proto tcp
   sudo ufw allow from 100.64.0.0/10 to any port "$DASH_PORT" proto tcp
   ok "SSH/API/dashboard answer on the tailnet only"
@@ -97,9 +99,14 @@ else
   if [[ "$mc" == "1" ]]; then
     "$BIN" setup --portal
   else
-    printf 'Paste model key: '; IFS= read -rs MKEY || MKEY=""; echo
-    [[ "$MKEY" == sk-or-v1-* ]] && putenv OPENROUTER_API_KEY "$MKEY"
-    [[ "$MKEY" == sk-ant-* ]] && putenv ANTHROPIC_API_KEY "$MKEY"
+    printf 'Paste model key (OpenRouter sk-or-v1-*, Anthropic sk-ant-*, or Gemini AIza*): '; IFS= read -rs MKEY || MKEY=""; echo
+    case "$MKEY" in
+      sk-or-v1-*) putenv OPENROUTER_API_KEY "$MKEY" ;;
+      sk-ant-*)   putenv ANTHROPIC_API_KEY "$MKEY" ;;
+      AIza*)      putenv GEMINI_API_KEY "$MKEY" ;;
+      "")         warn "empty key — skipped" ;;
+      *)          warn "unrecognized key prefix — add it manually to ~/.hermes/.env" ;;
+    esac
     unset MKEY
   fi
   "$BIN" doctor || { echo "doctor unhappy — fix the model config, then re-run."; exit 1; }
@@ -113,6 +120,15 @@ fi
 putenv API_SERVER_ENABLED true
 putenv API_SERVER_HOST 0.0.0.0
 putenv API_SERVER_PORT "$API_PORT"
+if ! grep -q -E '^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=.+' "$ENV" 2>/dev/null; then
+  putenv HERMES_DASHBOARD_BASIC_AUTH_USERNAME admin
+fi
+if ! grep -q -E '^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=.+' "$ENV" 2>/dev/null; then
+  putenv HERMES_DASHBOARD_BASIC_AUTH_PASSWORD "$(head -c 48 /dev/urandom | base64 | tr -d '/+=\n' | cut -c1-32)"
+fi
+if ! grep -q -E '^HERMES_DASHBOARD_BASIC_AUTH_SECRET=.+' "$ENV" 2>/dev/null; then
+  putenv HERMES_DASHBOARD_BASIC_AUTH_SECRET "$(head -c 64 /dev/urandom | base64 | tr -d '/+=\n' | cut -c1-43)"
+fi
 if ! grep -q -E '^HERMES_DASHBOARD_SESSION_TOKEN=.+' "$ENV" 2>/dev/null; then
   putenv HERMES_DASHBOARD_SESSION_TOKEN "$(head -c 64 /dev/urandom | base64 | tr -d '/+=\n' | cut -c1-43)"
 fi

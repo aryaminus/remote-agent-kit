@@ -23,9 +23,30 @@ auto_pull_repos: []
 # see docs/alternatives.md). Install-only; default off.
 enable_herdr: false
 enable_backups: true
-# Coding-agent CLIs (claude/codex/opencode/cmd) + their model keys.
-# Binaries only — auth stays yours (browser/device flow per vendor).
+# Coding-agent CLIs (claude/codex/opencode/cmd/agy/pi) + T3 Code UI (`t3`).
+# Binaries only — auth stays yours (browser/device flow or API key per vendor).
 install_agent_clis: true
+# Google Antigravity CLI (`agy`) — official installer → ~/.local/bin/agy.
+# Auth: `agy login --no-browser` (Google account) OR GEMINI_API_KEY in .env
+# (auto-wires modelProvider: gemini in ~/.gemini/antigravity-cli/settings.json).
+install_agy_cli: true
+# Pi coding agent (`@mariozechner/pi-coding-agent`) → ~/.local/bin/pi.
+install_pi_cli: true
+# T3 Code (`pingdotgg/t3code`) — web/desktop/mobile GUI for remote coding agents
+# (`t3 serve`, `t3 service install`, `t3 pair`). Official sha256-verified installer → ~/.local/bin/t3.
+install_t3code: true
+
+# SSH exposure: false (default) keeps public SSH (key-only + Hetzner edge FW
+# pinned to my_ip) so laptops need no VPN client; all API/dashboard/web
+# services stay tailnet-only. Set true in hosts.yml for tailnet-only SSH.
+lock_ssh_to_tailnet: false
+
+# Resource hygiene (storage + memory guardrails for 40-80 GB / 4-8 GB boxes)
+swap_swappiness: 10
+journald_max_use: 300M
+docker_auto_prune: true
+hermes_dashboard_memory_high: 512M
+hermes_dashboard_memory_max: 1G
 
 # ── Box identity (NOT brand-tied). Rename freely — nothing here depends on
 # hermes/perch/agent-kit in the name. Tailscale hostname becomes

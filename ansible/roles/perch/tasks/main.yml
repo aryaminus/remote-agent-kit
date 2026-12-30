@@ -49,6 +49,8 @@
       ExecStart={{ hermes_bin }} dashboard --host 0.0.0.0 --port {{ hermes_dashboard_port }} --no-open
       Restart=on-failure
       RestartSec=5
+      MemoryHigh={{ hermes_dashboard_memory_high | default('512M') }}
+      MemoryMax={{ hermes_dashboard_memory_max | default('1G') }}
       [Install]
       WantedBy=default.target
   notify: Reload user systemd
@@ -98,16 +100,56 @@
     group: "{{ admin_username }}"
     mode: "0644"
   when: lookup('env', 'NTFY_TOPIC') | length > 0
+  notify: Restart gateway
 
-- name: Point the hook at the ntfy topic
+- name: Point the hook at ntfy (topic, optional self-hosted server + token)
   ansible.builtin.lineinfile:
     path: /home/{{ admin_username }}/.hermes/.env
-    regexp: '^NTFY_TOPIC='
-    line: "NTFY_TOPIC={{ lookup('env', 'NTFY_TOPIC') }}"
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
     owner: "{{ admin_username }}"
     group: "{{ admin_username }}"
     mode: "0600"
+  loop:
+    - { key: 'NTFY_TOPIC', value: "{{ lookup('env', 'NTFY_TOPIC') }}" }
+    - { key: 'NTFY_SERVER_URL', value: "{{ lookup('env', 'NTFY_SERVER_URL') }}" }
+    - { key: 'NTFY_TOKEN', value: "{{ lookup('env', 'NTFY_TOKEN') }}" }
+  when: item.value | length > 0
+  no_log: true
+  notify: Restart gateway
+
+- name: Enable perch-approvals in ~/.hermes/config.yaml (required for hook to load)
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      python3 - <<'PYEOF'
+      import os
+      try:
+          import yaml
+      except ImportError:
+          print("NO-YAML"); raise SystemExit(0)
+      p = os.path.expanduser("~/.hermes/config.yaml")
+      d = {}
+      if os.path.exists(p):
+          with open(p) as fh:
+              d = yaml.safe_load(fh) or {}
+      plugins = d.setdefault("plugins", {})
+      enabled = plugins.setdefault("enabled", [])
+      if "perch-approvals" not in enabled:
+          enabled.append("perch-approvals")
+          with open(p, "w") as fh:
+              yaml.safe_dump(d, fh, sort_keys=False)
+          print("CHANGED")
+      else:
+          print("OK")
+      PYEOF
+    executable: /bin/bash
+  become_user: "{{ admin_username }}"
+  become: true
+  register: perch_plugin_enable
+  changed_when: "'CHANGED' in (perch_plugin_enable.stdout | default(''))"
   when: lookup('env', 'NTFY_TOPIC') | length > 0
+  notify: Restart gateway
 
 # perch-web — the phone app as a PWA, served from the box itself.
 # Why not nginx: a hand-written nginx config 301-loops every route here (the SPA
@@ -141,10 +183,14 @@
       Wants=network-online.target
       [Service]
       Type=simple
+      User=www-data
+      Group=www-data
       ExecStart=/usr/bin/python3 -m http.server {{ perch_web_port }} --bind 127.0.0.1 --directory /var/www/perch
       Restart=on-failure
       RestartSec=3
       NoNewPrivileges=true
+      ProtectSystem=strict
+      PrivateTmp=true
       [Install]
       WantedBy=multi-user.target
   notify: Reload system systemd

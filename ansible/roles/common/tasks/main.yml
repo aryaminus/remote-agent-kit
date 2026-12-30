@@ -31,15 +31,18 @@
     owner: root
     group: root
 
-- name: Enable swap
-  ansible.builtin.command:
-    cmd: "{{ item }}"
-  loop:
-    - mkswap /swapfile
-    - swapon /swapfile
-  when: "'/swapfile' not in ansible_swaptotal_mb | string"
-  changed_when: true
-  failed_when: false
+- name: Format and enable swapfile (only when no swap is active)
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      if ! swapon --show=NAME --noheadings | grep -qx '/swapfile'; then
+        blkid /swapfile | grep -q 'TYPE="swap"' || mkswap /swapfile
+        swapon /swapfile
+        echo "ENABLED"
+      fi
+    executable: /bin/bash
+  register: swap_enable
+  changed_when: "'ENABLED' in swap_enable.stdout"
 
 - name: Persist swap in fstab
   ansible.builtin.lineinfile:
@@ -47,6 +50,36 @@
     line: /swapfile none swap sw 0 0
     create: true
     mode: "0644"
+
+- name: Prefer RAM over swap thrashing (vm.swappiness)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-agentbox-swap.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      vm.swappiness={{ swap_swappiness | default(10) }}
+  notify: Apply sysctl
+
+- name: Cap systemd journal disk usage
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write journald size cap
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/99-agentbox.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Journal]
+      SystemMaxUse={{ journald_max_use | default('300M') }}
+      MaxRetentionSec=14day
+  notify: Restart journald
 
 - name: Key-only SSH, no root login
   ansible.builtin.lineinfile:
@@ -56,7 +89,7 @@
   loop:
     - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication no' }
     - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin no' }
-    - { regexp: '^#?ChallengeResponseAuthentication', line: 'ChallengeResponseAuthentication no' }
+    - { regexp: '^#?KbdInteractiveAuthentication', line: 'KbdInteractiveAuthentication no' }
   notify: Restart sshd
 
 - name: UFW default deny incoming, allow outgoing

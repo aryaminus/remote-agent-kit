@@ -153,19 +153,49 @@ ensure_secret HERMES_DASHBOARD_SESSION_TOKEN 'rand43'
 set -a; . ./.env; set +a
 
 # ── 3. model ──────────────────────────────────────────────
-say "3/7 · Model (who does the thinking — billed by them, not by us)"
+say "3/7 · Models (billed by your providers — you can add more keys later with 'make models')"
 if ! grep -q -E '^(OPENROUTER_API_KEY|ANTHROPIC_API_KEY)=.+' .env 2>/dev/null; then
-  echo "  1) Nous Portal — OAuth in browser, free tier, nothing stored here (recommended)"
-  echo "  2) OpenRouter — one key, many models (free models work; \$10 top-up lifts limits)"
-  echo "  3) Anthropic — direct, pay-per-token"
-  printf 'Choose [1]: '; IFS= read -r choice || choice=""; [[ -z "$choice" ]] && choice=1
+  echo "  Primary Hermes brain:"
+  echo "    1) Nous Portal — OAuth in browser, free tier, nothing stored here (recommended)"
+  echo "    2) OpenRouter — one key, many models (free models work; \$10 top-up lifts limits)"
+  echo "    3) Anthropic — direct, pay-per-token"
+  printf '  Choose [1]: '; IFS= read -r choice || choice=""; [[ -z "$choice" ]] && choice=1
   case "$choice" in
-    2) ask OPENROUTER_API_KEY "OpenRouter key (sk-or-v1-...)" "" 1 ;;
-    3) ask ANTHROPIC_API_KEY "Anthropic key (sk-ant-...)" "" 1 ;;
-    *) ok "Nous Portal — you will approve OAuth over SSH during deploy" ;;
+    2)
+      ask OPENROUTER_API_KEY "OpenRouter key (sk-or-v1-...)" "" 1
+      grep -v -E '^MODEL_PROVIDER=' .env > .env.tmp || true; mv .env.tmp .env
+      echo "MODEL_PROVIDER=openrouter" >> .env ;;
+    3)
+      ask ANTHROPIC_API_KEY "Anthropic key (sk-ant-...)" "" 1
+      grep -v -E '^MODEL_PROVIDER=' .env > .env.tmp || true; mv .env.tmp .env
+      echo "MODEL_PROVIDER=anthropic" >> .env ;;
+    *)
+      grep -v -E '^MODEL_PROVIDER=' .env > .env.tmp || true; mv .env.tmp .env
+      echo "MODEL_PROVIDER=nous" >> .env
+      ok "Nous Portal — approve OAuth over SSH with: hermes setup --portal" ;;
   esac
 else
-  ok "model key already set (kept)"
+  ok "primary model key already set (kept)"
+fi
+if confirm "Add optional coding-CLI keys now? (Gemini/agy, Z.AI, OpenAI, CommandCode, OpenCode Zen)"; then
+  for pair in \
+    "GEMINI_API_KEY:Gemini API key for agy CLI (aistudio.google.com/apikey — Enter to skip, or use 'agy login --no-browser' later)" \
+    "ZAI_API_KEY:Z.AI / GLM key (powers opencode zai/* and zai-coding-plan/*)" \
+    "OPENAI_API_KEY:OpenAI API key for codex CLI (Enter to skip and use ChatGPT device login)" \
+    "COMMANDCODE_API_KEY:CommandCode key (cmd CLI + opencode commandcode/* catalog)" \
+    "OPENCODE_API_KEY:OpenCode Zen key (opencode.ai/auth)"; do
+    k="${pair%%:*}"; p="${pair#*:}"
+    cur="$(grep -m1 -E "^${k}=" .env 2>/dev/null | cut -d= -f2- || true)"
+    if [[ -n "$cur" ]]; then ok "$k already set (kept)"; continue; fi
+    printf '%s: ' "$p"; IFS= read -rs val || val=""; echo
+    val="$(printf '%s' "$val" | tr -d '[:space:]')"
+    if [[ -n "$val" ]]; then
+      grep -v -E "^${k}=" .env > .env.tmp || true; mv .env.tmp .env
+      printf '%s=%s\n' "$k" "$val" >> .env
+      ok "$k saved to .env (mode 600)"
+    fi
+  done
+  set -a; . ./.env; set +a
 fi
 
 # ── 4. server shape ───────────────────────────────────────
@@ -215,7 +245,7 @@ confirm "Create this infrastructure?" || { echo "Aborted before spending anythin
 say "6/7 · Provision (~60s) + configure (~10 min)"
 mkdir -p logs
 set +e
-make apply 2>&1 | tee logs/start-apply.log | tail -3
+make apply 2>&1 | tee logs/start-apply.log
 APPLY_RC=${PIPESTATUS[0]}
 set -e
 if [[ "$APPLY_RC" != "0" ]]; then
@@ -245,7 +275,7 @@ ssh -o BatchMode=yes -o ConnectTimeout=6 "${TF_USER}@${IP}" true || { bad "SSH n
 ok "SSH answers"
 export HCLOUD_TOKEN TAILSCALE_AUTHKEY
 set +e
-make deploy 2>&1 | tee logs/start-deploy.log | tail -5
+make deploy 2>&1 | tee logs/start-deploy.log
 DEPLOY_RC=${PIPESTATUS[0]}
 set -e
 if [[ "$DEPLOY_RC" != "0" ]]; then
@@ -256,9 +286,15 @@ fi
 
 # ── 7. verify + handoff ───────────────────────────────────
 say "7/7 · Verify + handoff"
+if confirm "Add 'ssh agent' and 'ssh box-x' shortcuts to ~/.ssh/config?"; then
+  ./scripts/ssh-config.sh
+fi
 make doctor || warn "doctor found issues — see above (often first-boot timing; re-run make doctor)"
 echo
-echo "Done. Two ways to reach your agent:"
-echo "  Phone app : make pair   → scan the QR (Tailscale app must be on the phone)"
-echo "  Telegram  : message your bot 'hello' (allow-listed to you only)"
-echo "Daily: make ssh · make logs · make backup. Destroy: make teardown."
+echo "Done. Ways to reach your box:"
+echo "  Terminal  : ssh agent   (or: make ssh)"
+echo "  One-shot  : ./scripts/ask.sh \"status report\""
+echo "  Phone app : make pair-qr  (scan QR with Perch; Tailscale app on phone)"
+echo "  agy CLI   : ssh agent → agy login --no-browser   (or set GEMINI_API_KEY + make models)"
+echo "  Telegram  : message your bot 'hello' (if configured)"
+echo "Daily: make doctor · make logs · make models · make update · make backup. Destroy: make teardown."

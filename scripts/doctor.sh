@@ -11,19 +11,16 @@ set -euo pipefail
 RK_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$RK_LIB_DIR/lib.sh"
-WANT_HOST="$(rk_agent_host)"
-# The canonical phone URL (https://<host>.<tail>.ts.net) is derived+printed
-# by pair.sh — one derivation site, not two.
-TIP="$(tailscale status 2>/dev/null | awk -v h="$WANT_HOST" '$2 == h {print $1; exit}' || true)"
+TIP="$(rk_tailnet_ip)"
 if [[ -n "$TIP" ]]; then
   HOST="$TIP"
   echo "remote-agent-kit · doctor (over tailnet $HOST)"
 else
-  HOST="$(terraform -chdir=terraform output -raw server_ipv4 2>/dev/null || true)"
-  [[ -n "$HOST" ]] || { echo "No terraform output. Run: make apply"; exit 2; }
-  echo "remote-agent-kit · doctor ($HOST — no tailnet route; install + sign in to Tailscale for tailnet checks)"
+  HOST="$(rk_ssh_host || true)"
+  [[ -n "$HOST" ]] || { echo "No box host found (run make apply or fill hosts.yml)."; exit 2; }
+  echo "remote-agent-kit · doctor ($HOST — no tailnet route; sign in to Tailscale for tailnet checks)"
 fi
-INV_USER="$(grep -m1 ansible_user ansible/inventory/hosts.yml 2>/dev/null | awk '{print $2}' || echo agentbox)"
+INV_USER="$(rk_ssh_user)"
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 ${INV_USER}@${HOST}"
 TS="$SSH tailscale ip -4 2>/dev/null | head -1"
 
@@ -40,16 +37,18 @@ declare -a RESULTS
 record() { RESULTS+=("{\"check\":\"$1\",\"ok\":$2}"); } # $2: true|false
 
 # 1. SSH reachable
-if $SSH true 2>/dev/null; then ok "SSH answers"; record ssh true; else bad "SSH unreachable"; record ssh false; fi
+if $SSH true 2>/dev/null; then ok "SSH answers"; record ssh true; else bad "SSH unreachable (home IP changed? try: make allow-ip)"; record ssh false; fi
 # 2. Tailscale up
 TIP="$($TS || true)"
-if [[ -n "$TIP" ]]; then ok "Tailscale up ($TIP)"; record tailscale true; else bad "Tailscale down or no IP"; record tailscale false; fi
-# 3. Gateway API health (over the tailnet when known)
+if [[ -n "$TIP" ]]; then ok "Tailscale up ($TIP)"; record tailscale true; else bad "Tailscale down or no IP (run: make deploy --tags tailscale)"; record tailscale false; fi
+# 3. Gateway API health (over tailnet when known, else via SSH loopback)
 URL="http://${TIP:-$HOST}:8642/health"
 if curl -s -m 8 -o /dev/null -w '%{http_code}' "$URL" | grep -q 200; then
   ok "Gateway /health → 200 at $URL"; record api_health true
+elif $SSH 'curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8642/health' 2>/dev/null | grep -q 200; then
+  ok "Gateway /health → 200 locally (tailnet unreachable from this machine)"; record api_health true
 else
-  bad "Gateway /health not 200 at $URL"; record api_health false
+  bad "Gateway /health not 200 (check: make logs)"; record api_health false
 fi
 # 4. Gateway systemd running
 if $SSH 'systemctl --user is-active hermes-gateway' 2>/dev/null | grep -q active; then

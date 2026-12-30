@@ -42,7 +42,7 @@ Using it with this kit:
 ```bash
 ssh exe.dev new agentbox            # or via their dashboard
 # put the VM's address in ansible/inventory/hosts.yml, then:
-make deploy                       # all 7 roles apply unchanged
+make deploy                       # all 9 roles apply unchanged
 ```
 
 Two things this replaces for exe.dev users: the Tailscale role becomes
@@ -98,7 +98,7 @@ company) — not a pivot. Per the founder's announcement thread:
   box — history, not a broken link.
 
 1. **As the always-on host** (Hetzner alternative): `boat new`, then
-   `make deploy` with the vessel as `ansible_host`. Same 7 roles.
+   `make deploy` with the vessel as `ansible_host`. Same 9 roles.
 2. **As the agent factory** (AoE alternative): instead of containers on one
    box, give each coding agent its own vessel and `boat fork` to branch work —
    VM-level isolation instead of container-level. Better blast radius, ~$20
@@ -150,13 +150,35 @@ the recommended switch for terminal-first operators**: install it
 binary idempotently), then run agents under `herdr` instead of `aoe`. Both
 can coexist; don't run the SAME checkout under both.
 
+## Hermes vs other always-on agent runtimes
+
+Hermes stays this kit's default brain because it ships an HTTP API (`:8642`),
+Perch mobile client support, multi-platform chat gateways (Telegram, Discord,
+WhatsApp, Signal), persistent memory/skills, cron jobs, and fail-closed
+command approvals in one user systemd service — with a free Nous Portal tier.
+
+If you want a different primary runtime on this same box, set
+`enable_hermes: false` (and `enable_perch_api: false` / `enable_telegram: false`)
+in `hosts.yml` and keep the rest of the kit (firewall, Tailscale, Docker,
+toolchain, backups, AoE):
+
+| Runtime | Where it wins | Trade-off vs Hermes |
+|---|---|---|
+| **Hermes Agent** (default) | Always-on assistant + Perch phone app + Telegram/chat + approvals + free Nous tier | Heavier install (~6.6 GB), x86-only under systemd |
+| **Antigravity CLI (`agy`)** | Installed by default here; `agy remote-control start` gives web/mobile control at `antigravity.google.com` with no Tailscale required, plus `agy --hub` local Web UI | Coding-first workspace agent rather than a Telegram/multi-channel chat bot |
+| **T3 Code (`t3`)** | Installed by default here; clean web/desktop/mobile UI (`t3 service install` + `t3 pair`) driving Claude Code, Codex, etc. on your box | Orchestration UI over coding CLIs rather than a standalone chat gateway |
+| **Pi (`pi`)** | Installed by default here; minimal, hackable TypeScript coding agent with multi-provider env + `/login` | Coding CLI; pairs with `aoe` or `tmux` |
+| **OpenCode** | Provider-agnostic coding agent (OpenRouter, Z.AI, Zen, CommandCode, local OpenAI-compatible) | Coding-focused; no built-in Telegram/push-approval gateway |
+| **Hex CLI (`hex-cli`)** | Data/analytics projects & BI notebooks via CLI + agent skills (`hex project/cell/run`) | Niche to Hex data workspaces — install on demand if you use Hex |
+| **OpenClaw / custom agent** | Ecosystem of chat-first personal assistant plugins | Different API contract — Perch phone client targets Hermes's API |
+
 ## Decision log (for this repo)
 
 * Default stays **Hetzner + Tailscale**: cheapest predictable always-on,
-  no vendor in the SSH/data path, snapshots cheap. (ADR-worthy if challenged.)
+  no vendor in the SSH/data path, snapshots cheap.
 * exe.dev recommended when **sharing private HTTPS links** matters more than
   $/mo optimization, or when you refuse to run Tailscale clients everywhere.
-* box recommended when usage is **bursty or multi-agent-per-VM**, or you want
+* boat recommended when usage is **bursty or multi-agent-per-VM**, or you want
   fork-as-branching without Docker.
 * Eve is not a host for Hermes; revisit only if we ever build a custom agent
   instead of running Hermes.

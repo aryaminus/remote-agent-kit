@@ -21,9 +21,9 @@ for f in .env terraform/terraform.tfvars ansible/inventory/hosts.yml; do
 done
 
 # 2. No real-looking secrets inside tracked content (templates use CHANGEME)
-if git grep -n -E 'tskey-auth-[A-Za-z0-9]|hp_[A-Za-z0-9_-]{20,}|sk-(live|ant)-[A-Za-z0-9]|xox[bap]-|ghp_[A-Za-z0-9]{20,}|sntrys_[A-Za-z0-9]|CHANGEME' \
-    -- ':!repo_check.sh' 2>/dev/null | grep -v CHANGEME >/dev/null; then
-  git grep -n -E 'tskey-auth-[A-Za-z0-9]|hp_[A-Za-z0-9_-]{20,}|sk-(live|ant)-[A-Za-z0-9]|xox[bap]-|ghp_[A-Za-z0-9]{20,}|sntrys_[A-Za-z0-9]' -- . || true
+SECRET_RE='tskey-auth-[A-Za-z0-9]|hp_[A-Za-z0-9_-]{20,}|sk-(live|ant|or-v1|proj)-[A-Za-z0-9]|AIza[0-9A-Za-z_-]{30,}|[0-9]{9,10}:AA[A-Za-z0-9_-]{30,}|xox[bap]-|ghp_[A-Za-z0-9]{20,}|sntrys_[A-Za-z0-9]'
+if git grep -n -E "$SECRET_RE" -- ':!scripts/repo_check.sh' ':!SECURITY.md' 2>/dev/null | grep -v CHANGEME >/dev/null; then
+  git grep -n -E "$SECRET_RE" -- ':!scripts/repo_check.sh' ':!SECURITY.md' | grep -v CHANGEME || true
   bad "real-looking secret in tracked files (above)"
 else
   ok "no live secrets in tracked files"

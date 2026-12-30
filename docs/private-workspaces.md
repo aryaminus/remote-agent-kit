@@ -28,8 +28,8 @@ toolkit. This page covers doing that without leaking one into the other.
 ## 2. Confidential client material
 
 Every agent on the box sends what it reads to its model provider: Hermes to
-Nous/OpenRouter, opencode to its configured providers, Claude Code to Z.AI when
-the bridge is active (usage.md §3), and so on. Decide per client which of
+Nous/OpenRouter, opencode to its configured providers, Claude Code to
+Anthropic, `agy` to Google/Gemini, and so on. Decide per client which of
 those providers may see their material — often none.
 
 * **Keep client workspaces outside `~/work`** (e.g. `~/clients/<name>`), so
@@ -42,13 +42,13 @@ those providers may see their material — often none.
 * **A client toolkit brings its own credentials.** Keep its key file at
   `0600`, never in git, and **never in this kit's `.env`** — deploy copies
   model keys into `~/.hermes/.env`, which every agent on the box inherits, so
-  a client's project-only key would end up serving all your other work (and a
-  set `ANTHROPIC_API_KEY` also turns off the Z.AI bridge). Check that the
-  toolkit's containers use their own key rather than the host's agent config:
+  a client's project-only key would end up serving all your other work. Check
+  that the toolkit's containers use their own key rather than the host's agent
+  config:
   - before the first `devcontainer up`, read the toolkit's
     `.devcontainer/devcontainer.json` for bind mounts of `~/.claude`,
     `~/.codex`, or `~/.config/opencode` — the host's copies carry this box's
-    provider settings (e.g. the Z.AI bridge in `~/.claude/settings.json`);
+    provider settings;
   - inside the container, `env | grep -i base_url` should show the client's
     endpoint, and the agent's own status screen should agree.
 

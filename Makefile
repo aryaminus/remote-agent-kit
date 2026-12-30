@@ -5,15 +5,15 @@ export
 
 TF := terraform -chdir=terraform
 ANS := ansible-playbook -i ansible/inventory/hosts.yml ansible/playbook.yml
-# Box login user follows inventory (default agentbox) — one place to rename.
-INV_USER := $(shell grep -m1 ansible_user ansible/inventory/hosts.yml 2>/dev/null | awk '{print $$2}' || echo agentbox)
+SSH_USER = $$(. ./scripts/lib.sh && rk_ssh_user)
+SSH_HOST = $$(. ./scripts/lib.sh && rk_ssh_host || echo '<server-ip — see hosts.yml or terraform output>')
 
-.PHONY: help init plan apply deploy pair pair-qr ssh unlock allow-ip tunnel doctor backup logs teardown check gh-login
+.PHONY: help start init preflight plan apply deploy models update pair pair-qr perch-web ssh ssh-config unlock allow-ip tunnel doctor backup ck-replica rollback logs teardown check verify gh-login
 
 help: ## show every command
-	@grep -E '^[a-z-]+:.*?## ' Makefile | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*?## ' Makefile | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-start: ## THE easy button: interactive zero-to-agent-box wizard
+start: ## interactive zero-to-agent-box wizard
 	./scripts/start.sh
 
 init: ## one-time: terraform init + ansible collections
@@ -21,7 +21,7 @@ init: ## one-time: terraform init + ansible collections
 	ansible-galaxy collection install -r ansible/collections/requirements.yml -p ./ansible/collections
 	@echo "Next: fill terraform/terraform.tfvars + ansible/inventory/hosts.yml + .env, then: make preflight"
 
-preflight: ## Murphy's Law gate: fail free on your laptop before spending a cent
+preflight: ## local safety gate: verify tools, secrets, keys, and syntax before spending
 	./scripts/preflight.sh
 
 plan: ## review what Terraform will create (no changes)
@@ -33,20 +33,36 @@ apply: ## provision the VPS + firewall (~60s)
 
 deploy: ## configure everything via Ansible (~10 min). Needs TAILSCALE_AUTHKEY.
 	@test -n "$(TAILSCALE_AUTHKEY)" || (echo "TAILSCALE_AUTHKEY is empty — set it in .env"; exit 1)
-	$(ANS) --extra-vars "@.env.json" 2>/dev/null || $(ANS)
-	@echo "Done. Then: make pair"
+	@HOST="$$(. ./scripts/lib.sh && rk_ssh_host || true)"; \
+	  EXTRA=""; [ -n "$$HOST" ] && EXTRA="-e ansible_host=$$HOST"; \
+	  $(ANS) $$EXTRA --extra-vars "@.env.json" 2>/dev/null || $(ANS) $$EXTRA
+	@echo "Done. Then: make ssh-config && make pair-qr"
+
+models: ## fast sync of model API keys + provider catalogs (opencode/claude/agy/codex/cmd)
+	@HOST="$$(. ./scripts/lib.sh && rk_ssh_host || true)"; \
+	  EXTRA=""; [ -n "$$HOST" ] && EXTRA="-e ansible_host=$$HOST"; \
+	  $(ANS) $$EXTRA --tags models
+
+update: ## backup, update Hermes + agy, restart services, run doctor
+	./scripts/update.sh
 
 pair: ## print pairing info (Perch QR via server script + Telegram test)
 	./scripts/pair.sh
+
 gh-login: ## GitHub device login ON the box (one-time, prints code here)
 	./scripts/gh-login.sh
+
 pair-qr: ## fetch the pairing QR from the box and print it HERE — point phone at this screen
 	./scripts/pair.sh --qr
+
 perch-web: ## run the Perch web app on THIS Mac against your cloud box
 	./scripts/perch-web.sh
 
-ssh: ## ssh to the box over Tailscale (no public port needed)
-	ssh $(INV_USER)@$$(terraform -chdir=terraform output -raw tailscale_hint 2>/dev/null || echo '<server-ip — see terraform output>')
+ssh: ## ssh to the box (tailnet IP if up, else hosts.yml / terraform IP)
+	ssh $(SSH_USER)@$(SSH_HOST)
+
+ssh-config: ## write/update managed 'agent' + 'box-x' shortcuts in ~/.ssh/config
+	./scripts/ssh-config.sh
 
 unlock: ## after a reboot: type the disk passphrase into the box's early-boot SSH (LUKS root)
 	ssh -o UserKnownHostsFile=~/.ssh/known_hosts.unlock -o StrictHostKeyChecking=accept-new \
@@ -55,10 +71,10 @@ unlock: ## after a reboot: type the disk passphrase into the box's early-boot SS
 allow-ip: ## home IP changed? re-pin the edge SSH rule to this machine's IP
 	./scripts/allow-ip.sh
 
-tunnel: ## forward a box port here (PORT=4300) — apps inside devcontainers; Ctrl-C to close
+tunnel: ## forward a box port here (PORT=4300) — devcontainers or `agy --hub` (4400)
 	@test -n "$(PORT)" || (echo "usage: make tunnel PORT=<port>"; exit 1)
 	@echo "http://localhost:$(PORT) → box 127.0.0.1:$(PORT) (Ctrl-C to close)"
-	ssh -N -L $(PORT):127.0.0.1:$(PORT) $(INV_USER)@$$(terraform -chdir=terraform output -raw server_ipv4)
+	ssh -N -L $(PORT):127.0.0.1:$(PORT) $(SSH_USER)@$(SSH_HOST)
 
 doctor: ## 7-point health check against the live box
 	./scripts/doctor.sh
@@ -73,8 +89,7 @@ rollback: ## restore ~/.hermes on the server from a local backup (asks first)
 	./scripts/rollback.sh $(FILE)
 
 logs: ## follow the gateway journal on the server
-	ssh $(INV_USER)@$$(terraform -chdir=terraform output -raw server_ipv4 2>/dev/null) \
-	  'journalctl --user -u hermes-gateway -f'
+	ssh $(SSH_USER)@$(SSH_HOST) 'journalctl --user -u hermes-gateway -f'
 
 teardown: ## DESTROYS the VPS (asks first). Snapshots survive if kept.
 	$(TF) destroy
@@ -82,7 +97,7 @@ teardown: ## DESTROYS the VPS (asks first). Snapshots survive if kept.
 check: ## secret scan + syntax checks (also runs in CI)
 	./scripts/repo_check.sh
 
-verify: ## every local gate: repo_check + terraform validate (what CI runs)
+verify: ## every local gate: repo_check + terraform validate + ansible syntax + shellcheck
 	./scripts/repo_check.sh
 	terraform -chdir=terraform init -backend=false
 	terraform -chdir=terraform validate

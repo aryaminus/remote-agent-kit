@@ -44,8 +44,10 @@ Both return empty on this repository as of this writing.
 
 ## Hardening this kit applies by default
 
-Edge firewall closed except operator SSH → host UFW deny-in → SSH and all
-services bound tailnet-only (with `ssh.socket` disabled — socket activation
-silently ignores `ListenAddress`) → key-only auth, no root password →
-fail2ban + unattended security upgrades → secrets at 0600 with a
-never-silently-rotate law → services under systemd with restart handlers.
+Edge firewall closed except operator SSH (`my_ip/32`) → host UFW deny-in →
+API/dashboard/web services tailnet-only (`lock_ssh_to_tailnet: true` locks SSH
+to the tailnet too, with `ssh.socket` disabled so `ListenAddress` is enforced
+and `ssh.service` enabled to survive reboots) → key-only auth, no root login →
+fail2ban + unattended security upgrades → secrets at `0600` (never passed on
+process command lines, never silently rotated) → non-root static web server →
+Docker/journald log caps and systemd memory limits.

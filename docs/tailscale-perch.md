@@ -147,5 +147,5 @@ the web path this kit documents.
   revert `/etc/ssh/sshd_config` `ListenAddress` lines, `systemctl restart ssh`.
   Home IP changed (edge rule pins SSH to your old IP)? Either `make allow-ip`
   (rewrites `my_ip`, applies only the firewall), or reach the box over the
-  tailnet (`ssh hermes@<100.x>`) — this is why the tailnet path stays
+  tailnet (`ssh agentbox@<100.x>`) — this is why the tailnet path stays
   configured even when daily SSH goes direct.

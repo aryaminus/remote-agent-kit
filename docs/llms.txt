@@ -18,7 +18,8 @@
 - docs/adr/0002-terraform-ansible.md — why this automation split (Gall's Law)
 - docs/telegram-setup.md — BotFather + allow-list walkthrough (5 min)
 - docs/tailscale-perch.md — access matrix (SSH/terminal/Telegram/Perch), Tailscale $0 facts + alternatives, pairing, lockout recovery
-- docs/usage.md — THE daily driver's guide: terminal/phone/AoE workshop, per-CLI auth, architecture map, cheat sheet
+- docs/usage.md — THE daily driver's guide: terminal/phone/AoE/T3 Code workshop, per-CLI auth (agy/claude/codex/opencode/pi/cmd), architecture map, cheat sheet
+- docs/github-agents.md — Box→GitHub (`gh`, worktrees, draft PRs) and GitHub→Agent mentions (`@claude`, `/codex`, `/oc`) with author-association guards
 - docs/private-workspaces.md — private repos (auth, re-clone after a rewrite), confidential client workspaces outside ~/work, devcontainer toolkits (buildx, devcontainer CLI), sizing up to cx43
 
 ## Operate
@@ -36,6 +37,10 @@
 - scripts/rollback.sh — restore server from tarball (snapshots first, always asks)
 - scripts/pair.sh — pairing instructions (QR itself comes from Perch's pair.sh on the server)
 - scripts/perch-web.sh — serve the Perch web export on this Mac (needs tailnet + box CORS origin)
+- scripts/ssh-config.sh — write/update managed 'agent' + 'box-x' shortcuts in ~/.ssh/config (make ssh-config)
+- scripts/allow-ip.sh — re-pin the Hetzner edge SSH rule to your current public IPv4 (make allow-ip)
+- scripts/update.sh — safe box update: backup → hermes update → agy update → restart → doctor (make update)
+- scripts/encrypt-root.sh — opt-in LUKS2 root-disk encryption migration (run in Hetzner rescue; make unlock)
 - scripts/repo_check.sh — secret scan + bash/YAML syntax + terraform fmt (also CI)
 
 ## Provision (Terraform — Hetzner only)
@@ -49,16 +54,16 @@
 
 ## Configure (Ansible — works on ANY Ubuntu 24.04 x86 box, not just Hetzner)
 
-- ansible/playbook.yml — 7 idempotent roles, feature-toggled in group_vars/all.yml
-- ansible/roles/common — apt, swap, key-only SSH, UFW deny-incoming, fail2ban, unattended-upgrades
-- ansible/roles/tailscale — up with auth key, verify tailnet SSH, THEN bind sshd to tailnet IP; operator grant + HTTPS serve of the API (iOS requires https MagicDNS); UFW 22/443 tailnet-only
-- ansible/roles/hermes — installer (~6.6 GB), API env 0600, keygen, UFW tailnet-only 8642, doctor
-- ansible/roles/telegram — polling bot, mandatory allow-list, non-interactive install workaround, linger, health wait
-- ansible/roles/perch — dashboard 9119 service (tailnet-only), pinned session token, ntfy hook plugin
-- ansible/roles/aoe — Docker + Agent of Empires from GitHub releases, `aoe agents` verify
-- ansible/roles/toolchain — uv/pnpm/rust/pip/compose/build-essential, all verified answering
+- ansible/playbook.yml — 9 idempotent roles, feature-toggled in group_vars/all.yml
+- ansible/roles/common — apt, swap + swappiness, journald cap, key-only SSH, UFW deny-incoming, fail2ban, unattended-upgrades, persistent SSH agent symlink
+- ansible/roles/tailscale — up with auth key, verify tailnet SSH, disable ssh.socket + enable ssh.service, optional tailnet-only sshd; operator grant + HTTPS serve of the API; UFW 22/443 tailnet-only
+- ansible/roles/hermes — installer (~6.6 GB), API env 0600, stable key check, UFW tailnet-only 8642, doctor
+- ansible/roles/telegram — optional polling bot, mandatory allow-list, non-interactive install workaround, linger, health wait
+- ansible/roles/perch — dashboard 9119 service (tailnet-only, memory guardrails), pinned session token, ntfy hook plugin + auto-enable, non-root PWA static server
+- ansible/roles/aoe — Docker (+ log rotation + weekly image prune), AoE, agent CLIs (claude, codex, opencode, cmd, agy, pi), T3 Code (`t3`), gh, ControlKeel attach, BYO model wiring (`--tags models`)
+- ansible/roles/toolchain — uv/pnpm/rust/pip/compose/buildx/devcontainer CLI/unzip, optional auto_pull_repos
 - ansible/roles/herdr — OFF by default; installs Herdr binary for terminal-first operators
-- ansible/roles/backups — nightly cron (hermes backup + tarball + optional age), retention, snapshot reminder
+- ansible/roles/backups — slim WAL-safe nightly backup script + cron (+ optional age), retention, disk-space guard
 
 ## Rules (non-negotiable, enforced by repo_check.sh + CI)
 
